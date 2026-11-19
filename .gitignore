@@ -1,0 +1,38 @@
+# ---------------------------------------------------------------------------
+# Personal financial data - never commit any of this.
+# fintrack keeps your statements, ledger and reports inside the project folder,
+# so these rules are what keep them out of git. Don't remove them.
+# ---------------------------------------------------------------------------
+# Your settings (incl. your name on transfers); "fin init" recreates it.
+/config.toml
+data/
+inbox/
+statements/
+reports/
+# Sample project; "fin demo" regenerates it.
+demo/
+*.pdf
+*.xls
+*.xlsx
+*.csv
+*.json.bak
+.env
+.env.*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Editors and OS
+.vscode/
+.idea/
+.claude/
+Thumbs.db
+desktop.ini
+.DS_Store
