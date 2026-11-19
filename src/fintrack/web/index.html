@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="fin-token" content="__FIN_TOKEN__">
+  <meta name="color-scheme" content="light dark">
+  <title>fintrack</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232a78d6'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='white' font-family='Segoe UI,sans-serif'%3E%E2%82%B9%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="shell">
+    <aside class="side">
+      <div class="brand"><span class="logo">₹</span><span>fintrack</span></div>
+      <button type="button" class="side-search" data-palette><span>⌕ Search or jump to…</span><kbd>Ctrl K</kbd></button>
+      <nav class="nav" aria-label="Main">
+        <a href="#/overview" data-nav="overview"><span class="ico">◧</span><span>Overview</span></a>
+        <a href="#/transactions" data-nav="transactions"><span class="ico">≡</span><span>Transactions</span></a>
+        <a href="#/calendar" data-nav="calendar"><span class="ico">▦</span><span>Calendar</span></a>
+        <a href="#/review" data-nav="review"><span class="ico">✓</span><span>Review</span><span class="nbadge" data-badge="review" hidden></span></a>
+        <a href="#/payees" data-nav="payees"><span class="ico">👥</span><span>Payees &amp; people</span></a>
+        <a href="#/categories" data-nav="categories"><span class="ico">🗂️</span><span>Categories</span></a>
+        <a href="#/tags" data-nav="tags"><span class="ico">#</span><span>Tags &amp; trips</span></a>
+        <a href="#/ask" data-nav="ask"><span class="ico">?</span><span>Ask</span></a>
+        <a href="#/import" data-nav="import"><span class="ico">⇪</span><span>Import</span></a>
+        <a href="#/reports" data-nav="reports"><span class="ico">⎙</span><span>Reports</span></a>
+        <a href="#/settings" data-nav="settings"><span class="ico">⚙</span><span>Settings</span></a>
+      </nav>
+      <div id="saved-views" class="saved-views"></div>
+      <div class="side-foot">
+        <div class="ai"><span id="ai-dot" class="ai-dot"></span><span id="ai-label" class="small muted">Local AI</span></div>
+        <button id="theme" class="icon-btn" aria-label="Switch theme">◐</button>
+      </div>
+    </aside>
+    <main id="main" class="main" tabindex="-1" aria-live="polite"></main>
+  </div>
+  <nav class="tabbar" aria-label="Main">
+    <a href="#/overview" data-nav="overview"><span class="ico">◧</span>Overview</a>
+    <a href="#/transactions" data-nav="transactions"><span class="ico">≡</span>Activity</a>
+    <a href="#/review" data-nav="review"><span class="ico">✓</span>Review<span class="nbadge" data-badge="review" hidden></span></a>
+    <a href="#/payees" data-nav="payees"><span class="ico">👥</span>Payees</a>
+    <a href="#/more" data-nav="more"><span class="ico">⋯</span>More</a>
+  </nav>
+  <aside id="drawer" class="drawer" aria-hidden="true" aria-labelledby="drawer-title" tabindex="-1">
+    <header class="drawer-head">
+      <button type="button" id="drawer-back" class="icon-btn" aria-label="Back" hidden>‹</button>
+      <h2 id="drawer-title"></h2>
+      <button type="button" id="drawer-close" class="icon-btn" aria-label="Close panel">✕</button>
+    </header>
+    <div id="drawer-body" class="drawer-body"></div>
+  </aside>
+  <datalist id="tag-options"></datalist>
+  <dialog id="dialog"></dialog>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script src="/static/charts.js"></script>
+  <script src="/static/overview.js"></script>
+  <script src="/static/core.js"></script>
+  <script src="/static/views.js"></script>
+</body>
+</html>

@@ -1,0 +1,189 @@
+"""Turn raw bank narrations into a payment channel and a clean counterparty name.
+
+Examples (Kotak and other Indian banks):
+    UPI/ZOMATO LTD/512345678901/UPI            -> UPI,  ZOMATO
+    IMPS-512345678901-ARJUN MEHTA-HDFC-XXXX1234 -> IMPS, ARJUN MEHTA
+    PCD/4321/AVENUE SUPERMARTS/BANGALORE       -> CARD, AVENUE SUPERMARTS
+    ATW-512345XXXXXX4321-S1ANBG12-BANGALORE    -> ATM,  ATM CASH
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .util import norm_space
+
+_CHANNELS: list[tuple[str, re.Pattern]] = [
+    (name, re.compile(rx))
+    for name, rx in [
+        ("SWEEP", r"\bSWEEP\b|\bSWP\b|ACTIV ?MONEY"),
+        ("UPI", r"\bUPI\b"),
+        ("IMPS", r"\bIMPS\b"),
+        ("NEFT", r"\bNEFT\b"),
+        ("RTGS", r"\bRTGS\b"),
+        ("ATM", r"^ATW\b|^ATM\b|^ATL/|ATM ?WDL|CASH ?WDL|\bNWD\b|CASH WITHDRAWAL|\bATM\b"),
+        ("NACH", r"\bNACH\b|\bACH\b|\bECS\b|MANDATE"),
+        ("CHARGES", r"CHRG|CHARGES?\b|SMS ALERT|PENALTY|\bFEE\b|GST ON|ANNUAL FEE"),
+        ("CARD", r"^PCD\b|^POS\b|\bPOS\b|DEBIT CARD|^VPS/|^VIN/|^IPS/|^MPS/|\bECOM\b"),
+        ("INTEREST", r"INT\.? ?PD\b|INTEREST|\bSB ?INT\b|\bINT\.? ?CR\b"),
+        ("CHEQUE", r"\bCHQ\b|CHEQUE|\bCLG\b|CLEARING"),
+        ("BILLPAY", r"\bBBPS\b|BILL ?PAY|^BIL/"),
+        ("CASH", r"CASH DEP|CASH DEPOSIT|BY CASH|\bCDM\b"),
+        ("TRANSFER", r"^MB[:/ ]|^IB[:/ ]|MOBILE BANKING|NET ?BANKING|FUND TRANSFER|\bFT\b|\bTRF\b|TRANSFER"),
+    ]
+]
+
+# Channels whose counterparty is always the bank itself.
+_FIXED_NAMES = {"ATM": "ATM CASH", "INTEREST": "BANK INTEREST", "SWEEP": "SWEEP FD", "CHARGES": "BANK CHARGES"}
+
+_GENERIC = {
+    "UPI", "IMPS", "NEFT", "RTGS", "NACH", "ACH", "ECS", "P2A", "P2M", "P2P", "MB", "IB", "PCD", "POS", "ATW",
+    "ATM", "DR", "CR", "D", "C", "INW", "INB", "INWARD", "OUTWARD", "REV", "RVSL", "REVERSAL", "REF", "REFNO",
+    "NO", "NA", "PAYMENT", "PAY", "PAID", "SENT", "RECEIVED", "COLLECT", "REQUEST", "TRANSFER", "TRF", "FT",
+    "TO", "FROM", "BY", "FOR", "VIA", "USING", "FUND", "FUNDS", "MOB", "MOBILE", "BANKING", "NET", "APP",
+    "INTENT", "QR", "UPIINTENT", "OK", "NULL", "NONE", "TXN", "TRANSACTION", "CREDIT", "DEBIT", "AC", "A/C",
+    "BBPS", "BIL", "BILLPAY",
+}
+_REMARKS = re.compile(r"PAYMENT FROM PH\w*|SENT USING \w+( UPI)?|PAID VIA \w+|NO REMARKS?")
+_IFSC = re.compile(r"^[A-Z]{4}0[A-Z0-9]{6}$")
+_VPA = re.compile(r"[A-Z0-9][A-Z0-9._]+@[A-Z][A-Z0-9]+")  # no '-': it separates fields in many narrations
+_HONORIFIC = re.compile(r"^(MR|MRS|MS|MISS|DR|SHRI|SMT|KUM|KUMARI|M/S|MESSRS)\.?\s+")
+_SUFFIX = re.compile(r"\s+(PVT\.?\s*LTD\.?|PRIVATE\s+LIMITED|PVT|LIMITED|LTD\.?|LLP|INC\.?|CORPORATION|CORP\.?)$")
+_PREFIX_PHRASES = re.compile(
+    r"\b(SENT TO|RECEIVED FROM|TRANSFER(RED)? (TO|FROM)|TRF (TO|FROM)|PAID TO|PAYMENT TO|FUNDS? TRANSFER( TO)?)\b"
+)
+
+_BUSINESS_WORDS = set(
+    """LTD PVT LIMITED LLP STORE STORES MART MARKET ENTERPRISE ENTERPRISES ENTERPRIZES TRADERS TRADING AGENCY
+    AGENCIES SERVICE SERVICES SOLUTIONS TECHNOLOGIES TECHNOLOGY TECH INDUSTRIES FOOD FOODS RESTAURANT CAFE
+    HOTEL HOTELS MEDICAL MEDICALS PHARMA PHARMACY CHEMISTS DRUGS CENTRE CENTER SHOP SHOPPE BAZAAR BAZAR MOTORS
+    AUTO AUTOMOBILES ELECTRICALS ELECTRONICS HARDWARE CLINIC HOSPITAL SCHOOL COLLEGE ACADEMY INSTITUTE BANK
+    FINANCE FINANCIAL CAPITAL INSURANCE TRAVELS TOURS TRAVEL CO CORP INC INDIA GROUP ASSOCIATES SONS BROTHERS
+    BROS PETROL FUELS FUEL KIRANA GENERAL SUPER FRESH DAIRY SWEETS BAKERY BAKERS PAYMENTS WALLET MERCHANT
+    ONLINE RETAIL INTERNATIONAL GLOBAL VENTURES EXPORTS IMPORTS DISTRIBUTORS SUPPLIERS SUPPLY CONSTRUCTION
+    BUILDERS DEVELOPERS REALTY PROPERTIES FASHION GARMENTS TEXTILES JEWELLERS OPTICALS MOBILES COMMUNICATION
+    COMMUNICATIONS NETWORK NETWORKS DIGITAL LABS STUDIO SALON PARLOUR GYM FITNESS PHOTO PRINTERS XEROX HUB
+    POINT CORNER HOUSE PALACE BHAVAN BHANDAR KENDRA NIKETAN MANDIR SEVA TRUST FOUNDATION SOCIETY CLUB BAR
+    KITCHEN EXPRESS WORLD ZONE PLAZA MALL CINEMA CINEMAS GAS WATER POWER ENERGY MILK FARM FARMS AGRO""".split()
+)
+
+
+@dataclass(frozen=True)
+class Parsed:
+    channel: str
+    counterparty: str
+    key: str  # spacing/punctuation-insensitive identity used for merchant labels
+    vpa: str
+
+
+def detect_channel(narration_upper: str) -> str:
+    for name, rx in _CHANNELS:
+        if rx.search(narration_upper):
+            return name
+    return "OTHER"
+
+
+def name_key(name: str) -> str:
+    """'Zomato Ltd' and 'ZOMATO  LTD' (or a PDF-wrapped 'ZOMA TO LTD') share one key."""
+    return re.sub(r"[^A-Z0-9]", "", name.upper())
+
+
+def clean_name(name: str) -> str:
+    n = re.sub(r"[^A-Z0-9&.' ]", " ", name.upper())
+    n = _HONORIFIC.sub("", norm_space(n))
+    prev = None
+    while prev != n:
+        prev = n
+        n = _SUFFIX.sub("", n).strip()
+    return n[:40].strip(" .'&")
+
+
+def _clean_token(token: str) -> str:
+    """Drop filler words (UPI, NEFT, PAYMENT, TO...) from the ends of a token only, so
+    'NEFT INW' disappears but 'HEADS UP FOR TAILS' and 'AMAZON PAY INDIA' stay intact."""
+    token = _REMARKS.sub(" ", token)
+    words = [w.strip(".,*#:") for w in re.split(r"[\s\-_]+", token) if w.strip(".,*#:")]
+    while words and words[0] in _GENERIC:
+        words.pop(0)
+    while words and words[-1] in _GENERIC:
+        words.pop()
+    return " ".join(words)
+
+
+def _name_like(t: str) -> bool:
+    if len(t) < 2 or "@" in t:
+        return False
+    letters = sum(ch.isalpha() for ch in t)
+    digits = sum(ch.isdigit() for ch in t)
+    if letters < 2 or digits > letters:
+        return False
+    compact = t.replace(" ", "")
+    if _IFSC.match(compact) or re.fullmatch(r"[X*]+\d*", compact):
+        return False
+    return True
+
+
+def signature(narration: str) -> str:
+    """Fallback identity for narrations without a recognisable name (letters only)."""
+    words = [w for w in re.sub(r"[^A-Z ]", " ", narration.upper()).split() if w not in _GENERIC and len(w) > 1]
+    return " ".join(words[:4])
+
+
+def parse_narration(narration: str) -> Parsed:
+    up = norm_space(narration).upper()
+    channel = detect_channel(up)
+    vm = _VPA.search(up)
+    vpa = vm.group(0).lower() if vm else ""
+    if channel in _FIXED_NAMES:
+        name = _FIXED_NAMES[channel]
+        return Parsed(channel, name, name_key(name), vpa)
+
+    body = re.sub(r"^(MB|IB)\s*[:/-]\s*", "", up)
+    body = _PREFIX_PHRASES.sub("/", body)
+    if "/" in body:
+        tokens = body.split("/")
+    else:
+        tokens = re.split(r"\s*[-:|]\s*", body)
+    for tok in tokens:
+        cand = _clean_token(tok)
+        if _name_like(cand):
+            name = clean_name(cand)
+            if name:
+                return Parsed(channel, name, name_key(name), vpa)
+    name = signature(up)
+    return Parsed(channel, name, name_key(name), vpa)
+
+
+_ACRONYMS = set(
+    """ATM UPI NEFT IMPS RTGS NACH ACH EMI GST BBPS MF SIP ICCL BSE NSE NPS PPF FD RD LIC HDFC ICICI SBI IDFC
+    IRCTC HPCL BPCL IOCL KFC PVR INOX ACT BMRCL DMRC BESCOM BSNL MTNL OYO CRED LTD PVT LLP TCS HCL ITC UTI DSP
+    AMC TV DTH BBQ KSRTC BMTC CESC TNEB KSEB BSES IGL MGL PNB BOB IDBI RBL AU UCO EPF EPFO ITR TDS CBDT CPC NSDL
+    CDSL KYC OTT IPL VI SMS""".split()
+)
+
+
+def display_name(name: str) -> str:
+    """'HPCL KORAMANGALA' -> 'HPCL Koramangala', 'ICCL MF SIP' -> 'ICCL MF SIP', 'RAMESH KUMAR' -> 'Ramesh Kumar'."""
+    if not name or not name.isupper():
+        return name
+    out = []
+    for w in name.split():
+        letters = re.sub(r"[^A-Z]", "", w)
+        if w in _ACRONYMS or (letters and not re.search(r"[AEIOUY]", letters)) or any(ch.isdigit() for ch in w):
+            out.append(w)
+        else:
+            out.append(w[:1] + w[1:].lower())
+    return " ".join(out)
+
+
+def looks_like_person(name: str) -> bool:
+    """'RAHUL KUMAR SHARMA' -> True; 'SHREE BALAJI ENTERPRISES' -> False (heuristic)."""
+    words = name.split()
+    if not 2 <= len(words) <= 4:
+        return False
+    for w in words:
+        w = w.strip(".")
+        if not w.isalpha() or len(w) > 15 or w in _BUSINESS_WORDS:
+            return False
+    return True

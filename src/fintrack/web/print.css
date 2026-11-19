@@ -1,0 +1,27 @@
+/* PDF layout: same components as the app, single column, sized for the page. */
+html.print { --shadow: none; }
+/* static (non-variable) fonts: Chromium embeds them as standard TrueType, not Type 3 outlines */
+html.print { --font: "Segoe UI", Arial, "Helvetica Neue", sans-serif; }
+html.print body { background: #fff; font-size: 12px; font-family: var(--font); }
+html.print .main { padding: 0; max-width: none; }
+html.print .card, html.print .kpi { box-shadow: none; break-inside: avoid; page-break-inside: avoid; }
+/* long tables may flow across pages (rows stay whole); charts and short cards stay together */
+html.print .card:has(.tbl), html.print .card:has(.insights) { break-inside: auto; page-break-inside: auto; }
+html.print tr, html.print li, html.print .card-head { break-inside: avoid; page-break-inside: avoid; }
+html.print .card-head { break-after: avoid; page-break-after: avoid; }
+html.print .card { padding: 12px 14px; margin-bottom: 10px; border-radius: 10px; }
+html.print .grid { display: block; margin: 0; } html.print .grid > .card { margin-bottom: 10px; }
+html.print .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+html.print .kpi { padding: 10px 12px 6px; border-radius: 10px; }
+html.print .kpi-value { font-size: 19px; } html.print .kpi-spark { display: none; }
+html.print h2 { font-size: 14px; } html.print .tbl { font-size: 11.5px; } html.print .tbl td { padding: 5px 6px; }
+html.print .rbar { padding: 2px 0; margin: 0; width: 100%; } html.print .rbar-label { font-size: 11px; }
+html.print .rbar-fill { height: 11px; } html.print .insights li { margin-bottom: 5px; }
+html.print .card-sub, html.print .ov-notes, html.print .health { font-size: 11px; }
+.report-head { margin-bottom: 10px; } .report-head .kicker-sm { font-size: 10px; font-weight: 600; letter-spacing: .08em; color: var(--muted); }
+.report-head h1 { font-size: 24px; margin: 2px 0; } .report-head .ov-span { font-size: 11px; }
+html.print .ov-head { display: none; }
+html.a4 body { font-size: 12.5px; }
+html.a4 .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+html.a4 .grid.g-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } html.a4 .grid.g-2 > .card { margin-bottom: 0; }
+html.a4 .grid.g-2 { margin-bottom: 10px; }
