@@ -17,6 +17,26 @@ inbox/  ──►  fin import  ──►  data/transactions.csv  ──►  fin 
           de-duplicate           (categories)
 ```
 
+## What it looks like
+
+All of it is the made-up data from `fin demo`.
+
+![Searching for Swiggy orders over ₹500, then opening one day and the days around it](docs/images/search-and-day-view.gif)
+
+**Overview**, with things to check and what is coming up:
+
+![Overview of twelve months: totals, six things to check and the payments expected next month](docs/images/overview.png)
+
+| Transactions: every search gets a summary | Calendar: where the month went |
+|---|---|
+| ![A search for swiggy >500 with its totals and a chart per month](docs/images/transactions.png) | ![October as a calendar, darker on days with more spending](docs/images/calendar.png) |
+| **Ask: the answer, and how it was understood** | **Payees: one person, spelled two ways** |
+| ![Two questions about Swiggy and Zomato with their answers](docs/images/ask.png) | ![Two possible duplicates, each with a merge button](docs/images/payees.png) |
+
+**The PDF report**, sized for a phone:
+
+<img src="docs/images/report.png" width="300" alt="First page of the October report: totals compared with September, and highlights">
+
 ## Requirements
 
 - **Windows 10/11, Linux or macOS.** CI runs the tests on Windows and Ubuntu (Python 3.11–3.13) and
