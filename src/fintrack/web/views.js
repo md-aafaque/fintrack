@@ -7,7 +7,7 @@
 
   function noData(main) {
     main.innerHTML = `<div class="empty hero-empty"><div class="empty-icon">₹</div><h2>No statements yet</h2>
-      <p>Import your Kotak statements (Excel, CSV or PDF) to see where your money goes.</p>
+      <p>Import your bank statements (Excel, CSV or PDF) to see where your money goes.</p>
       <button class="btn primary" id="go-import">Import statements</button></div>`;
     $("#go-import").onclick = () => App.go("import");
   }
@@ -99,7 +99,7 @@
   }
 
   // ================================================================ transactions
-  const FILTER_KEYS = ["q", "period", "category", "payee", "dir", "channel", "tag", "min", "max", "sort"];
+  const FILTER_KEYS = ["q", "period", "category", "payee", "account", "dir", "channel", "tag", "min", "max", "sort"];
   const CHANNELS = ["UPI", "CARD", "ATM", "NEFT", "IMPS", "RTGS", "NACH", "BILLPAY", "INTEREST", "CHARGES", "CHEQUE", "SWEEP", "TRANSFER", "CASH", "OTHER"];
   const SORTS = { date_desc: "Newest first", date_asc: "Oldest first", amount_desc: "Largest first", amount_asc: "Smallest first" };
   const TX = { f: {}, selected: new Map(), offset: 0, payeeName: "" };
@@ -163,6 +163,7 @@
   const CHIP_TEXT = {
     q: v => `“${v}”`, period: v => "📅 " + App.specLabel(v), category: v => `${App.icon(v)} ${v}`, payee: () => "👤 " + (TX.payeeName || "One payee"),
     dir: v => v === "in" ? "Money in" : "Money out", channel: v => "via " + v, tag: v => "#" + v,
+    account: v => "🏦 " + (App.accounts().find(a => a.key === v) || { name: v }).name,
     min: v => "≥ " + inr(+v), max: v => "≤ " + inr(+v), sort: v => "↕ " + SORTS[v],
   };
   function syncTxFilters() {
@@ -172,7 +173,7 @@
     if (!rb || rb.dataset.spec !== (f.period || "")) $("#tx-range").innerHTML = App.rangeButton(f.period, s => txGo({ period: s }), { allowAll: true });
     $("#tx-cat").innerHTML = `<option value="">All categories</option>` + App.cats().map(c =>
       `<option value="${esc(c.name)}" ${c.name === f.category ? "selected" : ""}>${esc(c.icon)} ${esc(c.name)}</option>`).join("");
-    const n = ["dir", "channel", "tag", "min", "max", "sort"].filter(k => f[k]).length;
+    const n = ["account", "dir", "channel", "tag", "min", "max", "sort"].filter(k => f[k]).length;
     $("#tx-more-f").textContent = n ? `Filters · ${n}` : "Filters";
     $("#tx-more-f").classList.toggle("on", n > 0);
     const active = FILTER_KEYS.filter(k => f[k]);
@@ -253,6 +254,7 @@
   }
 
   function txRow(r, byDay) {
+    const f = TX.f;
     const row = document.createElement("div");
     row.className = "tx";
     row.dataset.id = r.id;
@@ -260,7 +262,7 @@
     const tags = (r.tags || "").split(";").filter(Boolean);
     row.innerHTML = `<label class="tx-check"><input type="checkbox" aria-label="Select ${esc(r.payee)} ${inr(r.amount)}"></label>
       <button class="tx-main link plain" data-txn><span class="tx-payee">${esc(r.payee)}${byDay ? "" : ` <span class="muted small">· ${fdate(r.date)}</span>`}</span>
-        <span class="tx-narr">${tags.map(t => `<span class="tag sm">#${esc(t)}</span>`).join("")}${r.note ? `<span class="note">✎ ${esc(r.note)}</span> · ` : ""}${esc(r.narration)}</span></button>
+        <span class="tx-narr">${tags.map(t => `<span class="tag sm">#${esc(t)}</span>`).join("")}${r.note ? `<span class="note">✎ ${esc(r.note)}</span> · ` : ""}${f.account ? "" : esc(App.accountTag(r.account))}${esc(r.narration)}</span></button>
       <button class="pill src-${esc(r.source)}" title="Change category">${App.catLabel(r.category)}</button>
       <button class="tx-amt link plain ${r.amount > 0 ? "in" : ""}" data-txn tabindex="-1">${inr(r.amount, r.amount > 0)}</button>`;
     $("input", row).onchange = e => { if (e.target.checked) TX.selected.set(r.id, r); else TX.selected.delete(r.id); syncSel(); };
@@ -316,7 +318,7 @@
   async function exportCsv() {
     try {
       const data = await api("/api/transactions?" + txQs(TX.f, { all: 1 }));
-      const cols = ["date", "payee", "category", "amount", "balance", "note", "tags", "channel", "ref_no", "narration"];
+      const cols = ["date", "payee", "category", "amount", "balance", "note", "tags", "channel", "ref_no", "narration", "account"];
       // quote everything that could break a cell, and defuse spreadsheet formulas (=, +, -, @ at the start)
       const cell = v => {
         let s = v === null || v === undefined ? "" : String(v);
@@ -356,13 +358,15 @@
         `<button type="button" class="${f.dir === v ? "on" : ""}" data-v="${v}" aria-pressed="${f.dir === v}">${l}</button>`).join("")}</div></div>
       <div class="field"><span>Amount (₹)</span><div class="custom-range"><input type="number" id="mf-min" min="0" placeholder="min" value="${esc(f.min)}" aria-label="Minimum amount">
         <span>to</span><input type="number" id="mf-max" min="0" placeholder="max" value="${esc(f.max)}" aria-label="Maximum amount"></div></div>
+      ${App.accounts().length > 1 ? `<label class="field"><span>Account</span><select id="mf-acct"><option value="">All accounts</option>${App.accounts().map(a =>
+        `<option value="${esc(a.key)}" ${f.account === a.key ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>` : ""}
       <label class="field"><span>Paid by</span><select id="mf-ch"><option value="">Any method</option>${CHANNELS.map(c => `<option ${f.channel === c ? "selected" : ""}>${c}</option>`).join("")}</select></label>
       <label class="field"><span>Tag</span><select id="mf-tag"><option value="">Any tag</option>${tags.map(t => `<option ${f.tag.toLowerCase() === t.tag.toLowerCase() ? "selected" : ""}>${esc(t.tag)}</option>`).join("")}</select></label>
       <label class="field"><span>Sort</span><select id="mf-sort">${Object.entries(SORTS).map(([k, l]) => `<option value="${k}" ${(f.sort || "date_desc") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       </div><p class="muted small">Tip: you can type these straight into the search box too: <code>&gt;500</code> <code>&lt;=2k</code> <code>#goa</code> <code>cat:food</code>, or a bare number to match an amount or a reference number.</p>`;
     let dir = f.dir;
     const dlg = App.confirmDialog("Filters", body, "Apply", async d => {
-      go({ dir, min: $("#mf-min", d).value, max: $("#mf-max", d).value, channel: $("#mf-ch", d).value,
+      go({ dir, account: $("#mf-acct", d) ? $("#mf-acct", d).value : "", min: $("#mf-min", d).value, max: $("#mf-max", d).value, channel: $("#mf-ch", d).value,
            tag: $("#mf-tag", d).value, sort: $("#mf-sort", d).value === "date_desc" ? "" : $("#mf-sort", d).value });
     });
     $$("#mf-dir button", dlg).forEach(b => b.onclick = () => {
@@ -826,8 +830,8 @@
     main.innerHTML = head("Import statements") + `
       <label class="drop" id="drop" tabindex="0">
         <input type="file" id="files" multiple accept=".pdf,.csv,.xls,.xlsx,.txt,.htm,.html" hidden>
-        <div class="drop-icon">⇪</div><div><b>Drop Kotak statements here</b> or click to choose</div>
-        <div class="muted small">Excel or CSV is most exact; PDF works too. Any period: overlaps are handled, duplicates are skipped.</div>
+        <div class="drop-icon">⇪</div><div><b>Drop bank statements here</b> or click to choose</div>
+        <div class="muted small">Kotak and HDFC. Excel or CSV (at HDFC: Delimited) is most exact; PDF works too. Any period: overlaps are handled, duplicates are skipped.</div>
       </label>
       ${App.state.meta.inbox.length ? `<p class="muted">${App.state.meta.inbox.length} file(s) already waiting in the inbox. <button class="link" id="run-inbox">Import them</button></p>` : ""}
       <div id="imp-out"></div>`;
@@ -944,7 +948,7 @@
     const ai = App.state.meta.ai;
     main.innerHTML = head("Settings") + `
       <section class="card"><h2>Your name on transfers</h2>
-        <p class="card-sub">As Kotak prints it on transfers to your other accounts (e.g. UPI/IMPS to yourself), so those count as moving money, not spending. Separate several with commas.</p>
+        <p class="card-sub">As your bank prints it on transfers to your other accounts (e.g. UPI/IMPS to yourself), so those count as moving money, not spending. Separate several with commas.</p>
         <div class="row-btns"><input id="st-names" value="${esc(s.self_names.join(", "))}" placeholder="e.g. FIRSTNAME LASTNAME"><button class="btn primary" id="st-save-names">Save</button></div></section>
       <section class="card"><h2>Monthly budgets</h2><p class="card-sub">Leave empty for no budget. Shown on the Overview (with a per-day allowance while a month is in progress) and in reports.</p>
         <div class="budget-grid">${budgetCats.map(c => `<label><span>${esc(c.icon)} ${esc(c.name)}</span><input type="number" min="0" step="500" data-b="${esc(c.name)}" value="${s.budgets[c.name] ? Math.round(s.budgets[c.name]) : ""}" placeholder="–"></label>`).join("")}</div>

@@ -39,12 +39,15 @@ def balance_gaps(df: pd.DataFrame) -> list[Gap]:
     if df.empty:
         return gaps
     for acct, g in df.groupby("account", sort=True):
-        g = g[g["balance"].notna()].sort_values(["date", "day_seq"], kind="stable")
+        g = g.sort_values(["date", "day_seq"], kind="stable")
         prev_bal: int | None = None
         prev_date = ""
         for row in g.itertuples(index=False):
-            bal = round(row.balance * 100)
             amt = round(row.credit * 100) - round(row.debit * 100)
+            if pd.isna(row.balance):  # checked together with the next row that has a balance
+                prev_bal = None if prev_bal is None else prev_bal + amt
+                continue
+            bal = round(row.balance * 100)
             if prev_bal is not None and prev_bal + amt != bal:
                 gaps.append(Gap(acct, prev_date, row.date, row.txn_id, (prev_bal + amt) / 100, bal / 100))
             prev_bal, prev_date = bal, row.date

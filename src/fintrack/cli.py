@@ -50,7 +50,7 @@ from .narration import name_key
 from .parsing import StatementError
 from .printing import PrintError
 from .reconcile import balance_gaps, coverage, holes
-from .util import FileLockedError, fmt_date, fmt_inr, write_csv_atomic
+from .util import FileLockedError, account_label, fmt_date, fmt_inr, write_csv_atomic
 
 
 # --------------------------------------------------------------------------- helpers
@@ -74,11 +74,6 @@ def _open_file(path: Path) -> bool:
     subprocess.Popen([opener, str(path)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
     return True
-
-
-def _account_label(acct: str) -> str:
-    bank, _, last = acct.partition("-")
-    return f"{bank.title()} ••{last}" if last.isdigit() else acct
 
 
 def _load(cfg: Config):
@@ -161,10 +156,10 @@ def _gap_lines(edf: pd.DataFrame, cfg: Config) -> list[str]:
     lines = []
     for acct, ivs in coverage(edf, load_imports(cfg)).items():
         for a, b in holes(ivs):
-            lines.append(f"[red]Missing statement[/] for {_account_label(acct)}: {fmt_date(a)} to {fmt_date(b)}")
+            lines.append(f"[red]Missing statement[/] for {account_label(acct)}: {fmt_date(a)} to {fmt_date(b)}")
     for g in balance_gaps(edf):
         where = f"on {fmt_date(g.at_date)}" if g.same_day else f"between {fmt_date(g.after_date)} and {fmt_date(g.at_date)}"
-        lines.append(f"[red]Balance does not continue[/] {where} for {_account_label(g.account)} "
+        lines.append(f"[red]Balance does not continue[/] {where} for {account_label(g.account)} "
                      f"({_money(g.missing_net, signed=True)} unaccounted)")
     return lines
 
@@ -195,7 +190,7 @@ def cmd_init(cfg: Config, args, con: Console) -> int:
     if not getattr(args, "quiet", False):
         for p in created:
             con.print(f"  created {p.relative_to(cfg.root) if p.is_relative_to(cfg.root) else p}")
-        con.print(f"Ready. Put Kotak statements (PDF, Excel or CSV) in [bold]{cfg.inbox_dir}[/] and run "
+        con.print(f"Ready. Put your bank statements (PDF, Excel or CSV) in [bold]{cfg.inbox_dir}[/] and run "
                   "[bold]fin import[/].")
     return 0
 
@@ -234,7 +229,7 @@ def cmd_import(cfg: Config, args, con: Console) -> int:
         for r in results:
             s = r.stmt
             if s is not None:
-                table.add_row(r.path.name, _account_label(r.account),
+                table.add_row(r.path.name, account_label(r.account),
                               f"{fmt_date(s.period_start)} - {fmt_date(s.period_end)}",
                               str(len(s.txns)), str(r.added), str(r.duplicates), check_text(s))
             else:
@@ -245,7 +240,7 @@ def cmd_import(cfg: Config, args, con: Console) -> int:
             s = r.stmt
             con.print(f"[bold]{r.path.name}[/]")
             if s is not None:
-                con.print(f"  {_account_label(r.account)} · {fmt_date(s.period_start)} – {fmt_date(s.period_end)}")
+                con.print(f"  {account_label(r.account)} · {fmt_date(s.period_start)} – {fmt_date(s.period_end)}")
                 con.print(f"  {len(s.txns)} rows: {r.added} new, {r.duplicates} already had · {check_text(s)}")
             else:
                 con.print(f"  [yellow]{r.status}[/]")
@@ -420,13 +415,15 @@ def cmd_txns(cfg: Config, args, con: Console) -> int:
         rows = rows[rows["narration"].str.upper().str.contains(s, regex=False)
                     | rows["counterparty"].str.contains(s, regex=False)]
     rows = rows.sort_values(["date", "day_seq"], ascending=False).head(args.limit)
+    several = edf["account"].nunique() > 1
     table = Table(box=box.SIMPLE_HEAD, show_edge=False)
-    for col, just in [("Date", "left"), ("Amount", "right"), ("Payee", "left"), ("Category", "left"), ("Id", "left")]:
-        table.add_column(col, justify=just)
+    for col, just in [("Date", "left"), ("Amount", "right"), ("Payee", "left"), ("Category", "left"),
+                      *([("Account", "left")] if several else []), ("Id", "left")]:
+        table.add_column(col, justify=just, no_wrap=col == "Account")
     for r in rows.itertuples(index=False):
         amt = _money(r.amount, signed=True)
         table.add_row(r.date, f"[green]{amt}[/]" if r.amount > 0 else amt, (r.counterparty or r.narration)[:34],
-                      r.category, r.txn_id[:8])
+                      r.category, *([account_label(r.account)] if several else []), r.txn_id[:8])
     con.print(table)
     con.print(f"{len(rows)} shown. Fix one with: fin set <id> \"Category\"", style="dim")
     return 0
@@ -582,7 +579,7 @@ def cmd_check(cfg: Config, args, con: Console) -> int:
     cov = coverage(edf, load_imports(cfg))
     for acct, ivs in cov.items():
         spans = ", ".join(f"{fmt_date(a)} - {fmt_date(b)}" for a, b in ivs)
-        con.print(f"{_account_label(acct)}: statements cover {spans}")
+        con.print(f"{account_label(acct)}: statements cover {spans}")
     lines = _gap_lines(edf, cfg)
     for line in lines:
         con.print(line)
@@ -600,7 +597,7 @@ def cmd_status(cfg: Config, args, con: Console) -> int:
     if ledger.empty:
         con.print("No transactions yet.")
     else:
-        accts = ", ".join(_account_label(a) for a in sorted(ledger["account"].unique()))
+        accts = ", ".join(account_label(a) for a in sorted(ledger["account"].unique()))
         con.print(f"{len(ledger):,} transactions ({accts}) from {fmt_date(ledger['date'].min())} "
                   f"to {fmt_date(ledger['date'].max())}")
         imports = load_imports(cfg)

@@ -319,14 +319,29 @@ def monthly(edf: pd.DataFrame, end: date, months: int = 12, data_start: date | N
     return out
 
 
+def account_balances(edf: pd.DataFrame, start: date, end: date) -> pd.DataFrame:
+    """What each account held just before `start` (opening) and at the end of `end` (closing). For an account whose
+    statements begin later than `start`, opening is what it held before its first transaction."""
+    rows = edf[edf["balance"].notna() & (edf["date"] <= end.isoformat())].sort_values(["date", "day_seq"], kind="stable")
+    first = rows.drop_duplicates("account").set_index("account")
+    before = rows[rows["date"] < start.isoformat()].drop_duplicates("account", keep="last").set_index("account")
+    closing = rows.drop_duplicates("account", keep="last").set_index("account")["balance"]
+    opening = before["balance"].reindex(first.index).fillna(first["balance"] - first["amount"])
+    return pd.DataFrame({"opening": opening, "closing": closing})
+
+
 def balance_series(edf: pd.DataFrame, start: date, end: date) -> pd.DataFrame:
-    """End-of-day balance per account, summed across accounts."""
+    """End-of-day balance per account, summed across accounts. An account counts from its first statement on, also on
+    days and in periods without a transaction."""
     rows = rows_between(edf, start, end)
     rows = rows[rows["balance"].notna()]
     if rows.empty:
         return pd.DataFrame(columns=["date", "balance"])
     last = rows.sort_values(["date", "day_seq"]).groupby(["account", "date"]).tail(1)
     wide = last.pivot(index="date", columns="account", values="balance").sort_index().ffill()
+    earlier = edf[edf["date"] < start.isoformat()]
+    held = account_balances(earlier, start, start)["closing"]
+    wide = wide.reindex(columns=wide.columns.union(held.index)).fillna(held)
     total = wide.sum(axis=1, min_count=1).dropna()
     return pd.DataFrame({"date": pd.to_datetime(total.index), "balance": total.values})
 

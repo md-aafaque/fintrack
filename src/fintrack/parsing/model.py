@@ -40,6 +40,7 @@ class ParsedStatement:
     method: str  # which extraction strategy produced the transactions
     bank: str
     account: str
+    account_known: bool  # the statement (or the settings) said which account it is
     period_start: date | None
     period_end: date | None
     opening_balance: int | None

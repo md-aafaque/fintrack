@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 from datetime import date
+from html import escape
 from pathlib import Path
 
 import pandas as pd
@@ -86,11 +87,7 @@ def report_html(payload: dict, layout: str = "phone") -> str:
         d = date.fromisoformat(iso)
         return f"{d.day} {d:%b %Y}"
 
-    def acct(a: str) -> str:
-        bank, _, last = a.partition("-")
-        return f"{bank.title()} &bull;&bull;{last}" if last.isdigit() else a
-
-    accts = ", ".join(acct(a) for a in payload["accounts"])
+    accts = escape(", ".join(payload["accounts"]))
     p = dict(p, start=nice(p["start"]), end=nice(p["end"]))
     payload = dict(payload, generated=nice(payload["generated"]))
     boot = """

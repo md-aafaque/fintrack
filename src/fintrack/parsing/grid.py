@@ -8,6 +8,7 @@ bank renaming "Withdrawal (Dr.)" to "Debit" does not break anything.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
@@ -19,7 +20,7 @@ _EXACT = {
     # dates
     "date": "date", "txn date": "date", "tran date": "date", "trans date": "date",
     "transaction date": "date", "posting date": "date", "post date": "date", "book date": "date",
-    "value date": "value_date", "value dt": "value_date", "val date": "value_date",
+    "value date": "value_date", "value dt": "value_date", "val date": "value_date", "value dat": "value_date",
     # description
     "narration": "narration", "description": "narration", "particulars": "narration",
     "details": "narration", "transaction details": "narration", "remarks": "narration",
@@ -52,6 +53,7 @@ CR_FLAGS = {"CR", "C", "CREDIT", "DEPOSIT"}
 
 _OPENING = re.compile(r"opening\s*bal|balance\s*b/?f|brought\s*forward|\bb/f\b", re.I)
 _CLOSING = re.compile(r"closing\s*bal|balance\s*c/?f|carried\s*forward|\bc/f\b", re.I)
+SUMMARY = re.compile(r"^\W*(account\s+)?statement\s+summary\b", re.I)  # ends the table: what follows are totals
 _FOOTER = re.compile(
     r"page\s*\d+\s*(of|/)\s*\d+|statement\s+(generated|summary)|computer[- ]generated|"
     r"end of (the )?statement|this is a system|\*{3,}|^total\b|grand total",
@@ -110,6 +112,16 @@ def map_header(texts: list[str]) -> dict[str, int] | None:
     return None
 
 
+def _width(texts: list[str]) -> int:
+    """Number of cells, without the empty ones at the end."""
+    return max((i + 1 for i, t in enumerate(texts) if t), default=0)
+
+
+def _rejoin(cells: list[Any], surplus: int, at: int) -> list[Any]:
+    """Put a narration back together that was split at its own commas."""
+    return cells[:at] + [",".join(str(c) for c in cells[at:at + surplus + 1])] + cells[at + surplus + 1:]
+
+
 def _get(cells: list[Any], mapping: dict[str, int], name: str) -> Any:
     i = mapping.get(name)
     if i is None or i >= len(cells):
@@ -122,6 +134,26 @@ def _text(cells: list[Any], mapping: dict[str, int], name: str) -> str:
     if isinstance(v, float) and v.is_integer():  # ref numbers read as floats from Excel
         v = int(v)
     return norm_space(v)
+
+
+def _reference(ref: str) -> str:
+    """HDFC fills a reference up with zeros to 16 digits, and prints only zeros when there is none."""
+    return ref.lstrip("0") if re.fullmatch(r"0\d{9,}", ref) else ref
+
+
+def _join_lines(txns: list[RawTxn], cuts_words: bool) -> None:
+    """Put wrapped narrations back together. Most banks wrap them between two words. HDFC cuts them after a fixed
+    number of characters, so there a line that is shorter than the others ended in a space."""
+    lines = [[part.rstrip() for part in t.narration.split("\n") if part.strip()] for t in txns]
+    lengths = Counter(len(part) for parts in lines for part in parts[:-1])
+    full, n = lengths.most_common(1)[0] if lengths else (0, 0)
+    if n * 2 < lengths.total():
+        full = 0  # no fixed number: nothing to tell from a short line
+    for t, parts in zip(txns, lines):
+        text = ""
+        for i, part in enumerate(parts):
+            text += part if i == 0 or cuts_words and len(parts[i - 1]) >= full else " " + part
+        t.narration = norm_space(text)
 
 
 def _row_amount(cells: list[Any], m: dict[str, int]) -> tuple[int | None, bool]:
@@ -173,6 +205,7 @@ class GridResult:
     preamble: list[str] = field(default_factory=list)
     opening: int | None = None
     closing: int | None = None
+    header: list[str] = field(default_factory=list)  # the column titles, normalised
     header_found: bool = False
     has_balance_col: bool = False
     skipped: int = 0
@@ -185,9 +218,31 @@ def _cell_text(c: Any) -> str:
     return norm_space(c)
 
 
-def extract(grid: list[list[Any]]) -> GridResult:
+def _read_summary(rows: list[list[str]]) -> dict[str, int]:
+    """Opening and closing balance from the summary below the table. The amount is next to its title, or below it:
+
+        Opening Balance | Debits   | Credits   | Closing Bal
+        20,000.00       | 2,500.50 | 10,000.00 | 27,499.50
+    """
+    found: dict[str, int] = {}
+    for row, below in zip(rows, [*rows[1:], []]):
+        for i, title in enumerate(row):
+            m = re.fullmatch(r"(opening|closing) bal(ance)?", norm_header(title))
+            if m and m.group(1) not in found:
+                cells = row[i + 1:i + 2] + (below[i:i + 1] if len(below) == len(row) else [])
+                amount = next((a for a, _ in map(parse_amount, cells) if a is not None), None)
+                if amount is not None:
+                    found[m.group(1)] = amount
+    return found
+
+
+def extract(grid: list[list[Any]], cuts_words: bool = False, unquoted: bool = False) -> GridResult:
+    """cuts_words: the bank cuts long narrations in the middle of a word.
+    unquoted: a row with more cells than titles has commas in its narration (HDFC's text file doesn't quote them)."""
     res = GridResult()
     mapping: dict[str, int] | None = None
+    width = 0
+    summary: list[list[str]] | None = None  # the rows after the table, once it has ended
     for raw in grid:
         if not raw:
             continue
@@ -197,17 +252,27 @@ def extract(grid: list[list[Any]]) -> GridResult:
             continue
         header = map_header(texts)
         if header is not None:
-            mapping = header
+            mapping, width, summary = header, _width(texts), None
             res.header_found = True
+            res.header = [norm_header(t) for t in texts[:width]]
             res.has_balance_col = res.has_balance_col or "balance" in header
             continue
         line = " ".join(t for t in texts if t)
         if mapping is None:
             res.preamble.append(line)
             continue
+        if summary is None and SUMMARY.search(line):
+            summary = []
+        if summary is not None:
+            summary.append([t for t in texts if t])
+            continue
+        surplus = _width(texts) - width
+        if unquoted and surplus > 0 and "narration" in mapping:
+            cells = _rejoin(cells, surplus, mapping["narration"])
+            texts = [_cell_text(c) for c in cells]
 
         d = parse_date(_get(cells, mapping, "date"))
-        narration = _text(cells, mapping, "narration")
+        narration = str(_get(cells, mapping, "narration") or "").strip("\n")  # its lines are joined at the end
         amount, ambiguous = _row_amount(cells, mapping)
         balance = _row_balance(cells, mapping)
 
@@ -218,9 +283,9 @@ def extract(grid: list[list[Any]]) -> GridResult:
                 res.closing = balance if balance is not None else _last_number(texts)
             elif _FOOTER.search(line):
                 res.skipped += 1
-            elif res.txns and amount is None and balance is None and narration and _only_text(texts, mapping):
+            elif res.txns and amount is None and balance is None and narration.strip() and _only_text(texts, mapping):
                 prev = res.txns[-1]
-                prev.narration = norm_space(prev.narration + " " + narration)
+                prev.narration += "\n" + narration
                 ref = _text(cells, mapping, "ref")
                 if ref:
                     prev.ref_no = norm_space(prev.ref_no + ref)
@@ -237,7 +302,7 @@ def extract(grid: list[list[Any]]) -> GridResult:
             else:
                 res.skipped += 1
             continue
-        if _OPENING.search(narration) and not narration.upper().startswith(("UPI", "IMPS", "NEFT")):
+        if _OPENING.search(narration) and not narration.strip().upper().startswith(("UPI", "IMPS", "NEFT")):
             res.skipped += 1  # an "Opening balance" pseudo-row that carries an amount
             continue
 
@@ -252,6 +317,11 @@ def extract(grid: list[list[Any]]) -> GridResult:
                 ambiguous=ambiguous,
             )
         )
+    totals = _read_summary(summary or [])
+    res.opening, res.closing = totals.get("opening", res.opening), totals.get("closing", res.closing)
+    _join_lines(res.txns, cuts_words)
+    for t in res.txns:
+        t.ref_no = _reference(t.ref_no)
     return res
 
 
@@ -263,21 +333,25 @@ def _only_text(texts: list[str], mapping: dict[str, int]) -> bool:
 
 # --------------------------------------------------------------------------- validation
 
-def chain_breaks(txns: list[RawTxn], opening: int | None) -> list[int]:
-    """Rows where previous balance + amount != printed balance."""
+def chain_breaks(txns: list[RawTxn], opening: int | None, closing: int | None = None) -> list[int]:
+    """Rows where previous balance + amount != printed balance. Rows without a balance are checked together with the
+    next one that has it. At the end of the statement, only its closing balance can confirm them."""
     breaks: list[int] = []
     prev = opening
     for i, t in enumerate(txns):
         if t.balance is None:
-            prev = None
+            prev = None if prev is None else prev + t.amount
             continue
         if prev is not None and prev + t.amount != t.balance:
             breaks.append(i)
         prev = t.balance
+    if txns and txns[-1].balance is None and (closing is None or prev != closing):
+        breaks.append(len(txns) - 1)
     return breaks
 
 
-def finalize(txns: list[RawTxn], opening: int | None) -> tuple[list[RawTxn], list[int], list[str]]:
+def finalize(txns: list[RawTxn], opening: int | None, closing: int | None = None
+             ) -> tuple[list[RawTxn], list[int], list[str]]:
     """Put rows in chronological order, resolve unsigned amounts, verify the balance chain."""
     warnings: list[str] = []
     txns = list(txns)
@@ -298,10 +372,10 @@ def finalize(txns: list[RawTxn], opening: int | None) -> tuple[list[RawTxn], lis
             else:
                 t.amount = -abs(t.amount)
                 unresolved += 1
-        prev = t.balance
+        prev = t.balance if t.balance is not None or prev is None else prev + t.amount
     if unresolved:
         warnings.append(f"{unresolved} amount(s) had no Dr/Cr marker and were assumed to be debits.")
 
     if opening is None and txns and txns[0].balance is not None:
         opening = txns[0].balance - txns[0].amount
-    return txns, chain_breaks(txns, opening), warnings
+    return txns, chain_breaks(txns, opening, closing), warnings

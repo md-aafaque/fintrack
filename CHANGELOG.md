@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **HDFC Bank** statements (savings and current accounts): the Excel file, the Delimited text file and both PDF layouts,
+  with what HDFC writes in its narrations. Built from public descriptions of the formats and tested with made-up
+  statements, not yet with a real one.
+- A statement without an account number, such as HDFC's Delimited file, is filed under the account whose rows or
+  balances it matches. So one account can't end up in your data under two names.
+- With more than one account, each transaction shows its account in the app and in `fin txns`, and Transactions has a
+  filter for it. **Export CSV** has a new last column, `account`.
+
+### Changed
+- ATM cash, bank charges and interest get their category even if no rule in `rules.csv` knows them.
+
+### Fixed
+- The balance check skipped rows whose balance couldn't be read, so a file could count as verified with a wrong amount
+  in it. These rows are now checked together with the next one that has a balance. `fin check` does the same.
+- With more than one account: the day view started with the balance of one account and ended with that of another, the
+  balance chart left an account out until its first transaction of the period, and "Missing statement" didn't say which
+  account it meant. Balances now always add up all accounts.
+- PDFs without lines between the columns: a description that is printed above its row was added to the transaction
+  before it, and one under a centred title could end up in the date column.
+
 ## [0.3.0] - 2026-12-22
 
 ### Added
