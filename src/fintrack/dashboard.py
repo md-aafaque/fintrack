@@ -16,6 +16,7 @@ from .categorize import UNCATEGORIZED, Category
 from .config import Config
 from .narration import display_name
 from .reconcile import balance_gaps, coverage, holes
+from .util import account_label
 
 
 def _f(x) -> float | None:
@@ -73,12 +74,9 @@ def overview(cfg: Config, edf: pd.DataFrame, cats: dict[str, Category], period: 
     kpis = {k: trio(k) for k in ("income", "spend", "net", "invest")}
     kpis["rate"] = {"cur": _f(cur.rate), "prev": _f(prev.rate) if prev else None, "ly": _f(ly.rate) if ly else None}
 
-    rows = cur.rows.sort_values(["date", "day_seq"])
-    with_bal = rows[rows["balance"].notna()]
-    accounts = sorted(edf["account"].unique())
-    if len(accounts) == 1 and not with_bal.empty:
-        kpis["opening_balance"] = _f(with_bal["balance"].iat[0] - with_bal["amount"].iat[0])
-        kpis["closing_balance"] = _f(with_bal["balance"].iat[-1])
+    if cur.rows["balance"].notna().any():
+        held = an.account_balances(edf, cmp.start, cmp.end).sum()
+        kpis["opening_balance"], kpis["closing_balance"] = _f(held["opening"]), _f(held["closing"])
 
     spend_total = cur.spend
     categories = []
@@ -139,9 +137,9 @@ def overview(cfg: Config, edf: pd.DataFrame, cats: dict[str, Category], period: 
         if period.kind in ("fy", "year") else []
 
     cov = coverage(edf, imports)
-    missing = [{"account": acct, "start": a.isoformat(), "end": b.isoformat()}
+    missing = [{"account": account_label(acct), "start": a.isoformat(), "end": b.isoformat()}
                for acct, ivs in cov.items() for a, b in holes(ivs)]
-    gaps = [{"account": g.account, "after": g.after_date, "at": g.at_date, "missing_net": g.missing_net}
+    gaps = [{"account": account_label(g.account), "after": g.after_date, "at": g.at_date, "missing_net": g.missing_net}
             for g in balance_gaps(edf) if not g.same_day]
     out_total = float(cur.rows["debit"].sum())
     sources = {k: _f(float(v) / out_total) for k, v in cur.rows.groupby("category_source")["debit"].sum().items()} \
@@ -153,7 +151,7 @@ def overview(cfg: Config, edf: pd.DataFrame, cats: dict[str, Category], period: 
                    "start": cmp.start.isoformat(), "end": cmp.end.isoformat(), "partial": cmp.partial,
                    "prev_label": cmp.prev_label if prev else None, "ly_label": cmp.ly_label if ly else None},
         "data": {"start": data_start.isoformat(), "end": data_end.isoformat()},
-        "accounts": accounts,
+        "accounts": [account_label(a) for a in sorted(edf["account"].unique())],
         "count": int(cur.n),
         "kpis": kpis,
         "insights": insights,
@@ -172,7 +170,7 @@ def overview(cfg: Config, edf: pd.DataFrame, cats: dict[str, Category], period: 
                      "per_day": _f(max(r.budget - r.spent, 0) / days_left) if days_left else None,
                      "days_left": days_left}
                     for r in budgets.itertuples(index=False)],
-        "health": {"coverage": [{"account": a, "spans": [[s.isoformat(), e.isoformat()] for s, e in ivs]}
+        "health": {"coverage": [{"account": account_label(a), "spans": [[s.isoformat(), e.isoformat()] for s, e in ivs]}
                                 for a, ivs in cov.items()],
                    "missing": missing, "gaps": gaps, "sources": sources,
                    "uncategorized": {"count": int(len(unc)), "amount": _f(unc["debit"].sum())}},

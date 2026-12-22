@@ -49,7 +49,7 @@ from .llm import LLMError, Ollama, find_ollama, ollama_incomplete
 from .narration import display_name
 from .parsing import SUPPORTED_SUFFIXES
 from .printing import PrintError
-from .util import write_csv_atomic
+from .util import account_label, write_csv_atomic
 
 WEB = Path(__file__).parent / "web"
 
@@ -132,7 +132,7 @@ class App:
             ds, de = dashboard.data_bounds(edf, imports)
             last = date.fromisoformat(edf["date"].max())
             out.update({
-                "accounts": sorted(ledger["account"].unique()),
+                "accounts": [{"key": a, "name": account_label(a)} for a in sorted(ledger["account"].unique())],
                 "data": {"start": ds.isoformat(), "end": de.isoformat()},
                 "periods": dashboard.period_options(ds, de, self.cfg.report.fy_start_month),
                 "default_period": f"{last.year}-{last.month:02d}",
@@ -181,12 +181,13 @@ class App:
 
         rows = explore.filter_transactions(
             edf, start=start, end=end, category=q.get("category", ""), payee=q.get("payee", ""),
-            direction=q.get("dir", ""), q=q.get("q", ""), channel=q.get("channel", ""), tag=q.get("tag", ""),
+            direction=q.get("dir", ""), q=q.get("q", ""), channel=q.get("channel", ""), account=q.get("account", ""),
+            tag=q.get("tag", ""),
             min_amount=num("min"), max_amount=num("max"), sort=q.get("sort", "date_desc"))
         offset = int(q.get("offset", 0))
         limit = 100_000 if q.get("all") else min(int(q.get("limit", 100)), 500)
         page = rows.iloc[offset:offset + limit]
-        filtered = any(q.get(k) for k in ("category", "payee", "dir", "q", "channel", "tag", "min", "max"))
+        filtered = any(q.get(k) for k in ("category", "payee", "dir", "q", "channel", "account", "tag", "min", "max"))
         return {
             "total": int(len(rows)),
             "money_in": round(float(rows["credit"].sum()), 2),
@@ -347,7 +348,8 @@ class App:
     def save_view(self, body: dict) -> dict:
         name = (body.get("name") or "").strip()[:40]
         params = {k: str(v)[:200] for k, v in (body.get("params") or {}).items()
-                  if k in ("q", "category", "payee", "dir", "period", "start", "end", "channel", "tag", "min", "max", "sort")}
+                  if k in ("q", "category", "payee", "dir", "period", "start", "end", "channel", "account", "tag",
+                           "min", "max", "sort")}
         if not name:
             raise ApiError("Give the view a name.")
         with self.lock:
@@ -443,7 +445,7 @@ class App:
             s = r.stmt
             files.append({
                 "name": r.path.name, "status": r.status, "message": r.message, "warnings": r.warnings,
-                "account": r.account, "added": r.added, "duplicates": r.duplicates,
+                "account": account_label(r.account), "added": r.added, "duplicates": r.duplicates,
                 "rows": len(s.txns) if s else 0, "verified": bool(s.verified) if s else False,
                 "start": s.period_start.isoformat() if s else None, "end": s.period_end.isoformat() if s else None,
                 "needs_password": r.status == "failed" and "password" in r.message.lower(),

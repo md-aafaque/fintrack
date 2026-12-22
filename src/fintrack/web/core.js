@@ -66,6 +66,9 @@
 
   // ---------------------------------------------------------------- categories helpers
   const cats = App.cats = () => App.state.meta.categories;
+  App.accounts = () => App.state.meta.accounts || [];
+  // the account's name, where it matters: with only one there is nothing to tell apart
+  App.accountTag = key => App.accounts().length > 1 ? (App.accounts().find(a => a.key === key) || { name: key }).name + " · " : "";
   const catOf = App.catOf = name => cats().find(c => c.name === name) || { name, icon: "", kind: "expense" };
   App.icon = name => catOf(name).icon || "•";
   App.catLabel = name => `<span class="ci">${esc(App.icon(name))}</span>${esc(name)}`;
@@ -340,7 +343,7 @@
         <dt>Balance after</dt><dd>${t.balance === null ? "–" : inr(t.balance)}</dd>
         <dt>Channel</dt><dd>${esc(t.channel)}</dd>
         ${t.ref_no ? `<dt>Reference</dt><dd class="mono">${esc(t.ref_no)}</dd>` : ""}
-        <dt>Account</dt><dd>${esc(t.account)}</dd>
+        <dt>Account</dt><dd>${esc((App.accounts().find(a => a.key === t.account) || { name: t.account }).name)}</dd>
         ${t.orig_name && t.orig_name !== t.payee ? `<dt>Bank's spelling</dt><dd>${esc(t.orig_name)}</dd>` : ""}
         <dt>Counts as</dt><dd>${esc({ expense: "spending", income: "income", investment: "investment", transfer: "a transfer between your accounts (ignored)" }[t.kind] || t.kind)}</dd>
         <dt>From statement</dt><dd class="small">${esc((t.source_file || "").split("/").pop())}</dd>
@@ -401,7 +404,7 @@
       ${d.days.map(day => `<section class="day-block ${day.date === v.date ? "focus" : ""}">
         <header><b>${esc(App.longDate(day.date))}</b><span class="muted small">${day.count ? (day.opening !== null ? `${inr(day.opening)} → ${inr(day.closing)}` : "") : "no transactions"}</span></header>
         ${day.rows.map(r => `<button class="day-row ${hl.has(r.id) ? "hl" : ""}" data-open="${r.id}">
-          <span class="dr-main"><span class="dr-payee">${esc(r.payee)}</span><span class="muted small">${App.catLabel(r.category)}${r.note ? " · ✎ " + esc(r.note) : ""}</span></span>
+          <span class="dr-main"><span class="dr-payee">${esc(r.payee)}</span><span class="muted small">${esc(App.accountTag(r.account))}${App.catLabel(r.category)}${r.note ? " · ✎ " + esc(r.note) : ""}</span></span>
           <span class="dr-amt"><span class="${r.amount > 0 ? "good" : ""}">${inr(r.amount, r.amount > 0)}</span>
           <span class="muted small">${r.balance === null ? "" : "bal " + inr(r.balance)}</span></span></button>`).join("")}
       </section>`).join("")}`;
