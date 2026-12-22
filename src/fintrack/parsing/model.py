@@ -49,11 +49,26 @@ class ParsedStatement:
     chain_breaks: list[int]  # indexes where prev_balance + amount != balance
     has_balance: bool
     warnings: list[str] = field(default_factory=list)
+    card: bool = False  # a credit card's statement: totals instead of a running balance
+    adds_up: bool | None = None  # do they agree with its transactions? None: it has no totals
+    problem: str = ""  # if not, what is wrong
 
     @property
     def verified(self) -> bool:
-        """Every row reconciles with the running balance (the strongest correctness check)."""
-        return bool(self.txns) and self.has_balance and not self.chain_breaks
+        """Every row reconciles with the running balance (the strongest correctness check), or a card's rows with its
+        totals."""
+        return bool(self.txns) and (self.adds_up is True if self.card else self.has_balance and not self.chain_breaks)
+
+    @property
+    def checked_with(self) -> str:
+        return "totals" if self.card else "balance"
+
+    @property
+    def mismatch(self) -> str:
+        """Why the file can't be right."""
+        if self.has_balance and self.chain_breaks:
+            return f"{len(self.chain_breaks)} row(s) do not reconcile with the running balance"
+        return self.problem
 
     @property
     def total_in(self) -> int:

@@ -38,9 +38,9 @@ _EXACT = {
     "credit": "credit", "credits": "credit", "credit amount": "credit", "credit amt": "credit", "cr": "credit",
     "deposit cr": "credit", "credit cr": "credit", "cr amount": "credit",
     "amount": "amount", "txn amount": "amount", "transaction amount": "amount", "amt": "amount",
-    "dr cr": "drcr_or_amount", "cr dr": "drcr_or_amount", "type": "drcr_or_amount",
-    "debit credit": "drcr_or_amount", "credit debit": "drcr_or_amount", "txn type": "drcr_or_amount",
-    "transaction type": "drcr_or_amount",
+    "dr cr": "drcr_or_amount", "cr dr": "drcr_or_amount", "debit credit": "drcr_or_amount",
+    "credit debit": "drcr_or_amount", "billingamountsign": "drcr_or_amount",
+    "type": "type", "txn type": "type", "transaction type": "type",  # Dr/Cr, or in a card statement Domestic/International
     "balance": "balance", "closing balance": "balance", "available balance": "balance",
     "running balance": "balance", "bal": "balance", "balance amount": "balance", "balance amt": "balance",
     # serial
@@ -88,7 +88,7 @@ def classify_header(cell: Any) -> str | None:
     if any(w.startswith("deposit") for w in words) or "credit" in words:
         return "credit"
     if words & {"amount", "amt"}:
-        return "amount"
+        return None if "intl" in words else "amount"  # ICICI's cards: the amount in the foreign currency
     if words & {"chq", "cheque", "ref", "utr", "reference"} or "cheque" in h:
         return "ref"
     return None
@@ -106,6 +106,8 @@ def map_header(texts: list[str]) -> dict[str, int] | None:
         elif f == "date" and "date" in mapping:
             f = "value_date"
         mapping.setdefault(f, i)
+    if "type" in mapping:
+        mapping.setdefault("drcr_or_amount", mapping.pop("type"))
     has_amount = ("debit" in mapping and "credit" in mapping) or "amount" in mapping or "drcr_or_amount" in mapping
     if "date" in mapping and has_amount and ("narration" in mapping or "balance" in mapping):
         return mapping
