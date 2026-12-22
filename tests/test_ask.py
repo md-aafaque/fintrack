@@ -9,7 +9,7 @@ import pytest
 
 from fintrack import analytics as an
 from fintrack.ask import (_EXAMPLES, COMPARE, GROUPS, METRICS, PERIOD_WORDS, Asker, QuerySpec, build_db, build_sql,
-                          display_frame, extract_sql, left_out, resolve_period, run_sql, run_structured,
+                          display_frame, extract_sql, left_out, read_payments, resolve_period, run_sql, run_structured,
                           with_named_categories, without_invented_period)
 from fintrack.categorize import load_categories
 from fintrack.ledger import load_ledger
@@ -297,13 +297,96 @@ def test_unknown_period_is_an_error_not_all_the_data():
         resolve_period("gibberish", TODAY, date(2025, 4, 1), date(2026, 10, 31))
 
 
+# --------------------------------------------------------------------------- single payments and amount limits
+
+@pytest.mark.parametrize("question, rest, limit, pick, n", [
+    ("How many Zomato orders over ₹400 did I have?", "How many Zomato orders did I have?", (">", 400), "", 0),
+    ("Total of payments worth more than Rs. 1.5 lakh", "Total of payments", (">", 150000), "", 0),
+    ("What did orders of at least 2k come to?", "What did orders come to?", (">=", 2000), "", 0),
+    ("How much did I spend on purchases above 12,34,567, in total?", "How much did I spend in total?",
+     (">", 1234567), "", 0),
+    ("How much did I spend on bills under 499.50?", "How much did I spend on bills?", ("<", 499.5), "", 0),
+    ("What was my single largest payment in 2025?", "What was my single payment in 2025?", None, "largest", 1),
+    ("Which 5 payments were the largest in October?", "Which payments in October?", None, "largest", 5),
+    ("What was my most expensive purchase?", "What was my purchase?", None, "largest", 1),
+    ("My cheapest Swiggy order", "My Swiggy order", None, "smallest", 1),
+    ("When did I last pay rent?", "pay rent?", None, "last", 1),
+    ("When was my last order from Zomato?", "order from Zomato?", None, "last", 1),
+    ("How much was it the last time I paid Uber?", "How much was it I paid Uber?", None, "last", 1),
+    ("Show my 3 most recent transactions", "Show my transactions", None, "last", 3),
+    ("First payment to Netflix", "payment to Netflix", None, "first", 1),
+    ("My largest orders over 1cr", "My orders", (">", 10000000), "largest", 10),
+])
+def test_code_reads_amount_limits_and_single_payments(question, rest, limit, pick, n):
+    assert read_payments(question) == (rest, limit, pick, n)
+
+
+@pytest.mark.parametrize("question", [
+    "What were last month's payments to Uber?", "Last 3 months payments to Uber", "First quarter bills",
+    "How many payments did I make last year?", "Did I spend more in the last week on orders?",
+    "What are my biggest expenses?", "What is my biggest expense category?", "What was my least expensive order?",
+    "How many Swiggy orders over 2 years?", "Total payments over 2025", "Orders over 5bn", "Orders over a lakh",
+])
+def test_code_leaves_other_questions_alone(question):
+    assert read_payments(question) == (question, None, "", 0)
+
+
+def test_orders_over_an_amount(edf, cats):
+    llm = ScriptedLLM([spec(metric="count", period="2026-10", payees=["SWIGGY"]),
+                       spec(metric="count", period="2026-09"), spec(payees=["ZOMATO"], group_by="month"),
+                       spec(period="2026-10", payees=["SWIGGY"])])
+    asker = Asker(llm, edf, cats, TODAY)
+    swiggy = edf[edf["counterparty"].str.contains("SWIGGY") & (edf["debit"] > 500)]
+    ans = asker.ask("How many Swiggy orders over 500 did I have in October 2026?")
+    assert ans.text == ("Transactions with Swiggy (payments over ₹500) in Oct 2026: "
+                        f"{(swiggy['month'] == '2026-10').sum()}.")
+    assert ans.spec.describe() == "Transactions · 2026-10 · payees: SWIGGY · payments over ₹500"
+    assert llm.messages[0][-1]["content"] == "How many Swiggy orders did I have in October 2026?"
+    ans = asker.ask("and in September?")  # keeps the limit, and that it is about Swiggy
+    assert ans.result["Transactions"].iat[0] == (swiggy["month"] == "2026-09").sum()
+    ans = asker.ask("and from Zomato?")
+    assert ans.text.startswith("Transactions with Zomato (payments over ₹500) in Sep 2026: ")
+    ans = asker.ask("and how much did the Swiggy ones cost in October?")  # not just another name or time
+    assert ans.result["Paid"].iat[0] == swiggy[swiggy["month"] == "2026-10"]["debit"].sum().round()
+
+
+def test_nothing_found_is_zero_rather_than_blank(edf, cats):
+    assert answer(edf, cats, "What did I pay Nobody?", payees=["NOBODY"]).text == (
+        "Paid to Nobody across all your data: ₹0.")
+
+
+def test_a_shortened_question_is_not_taken_for_a_follow_up(edf, cats):
+    llm = ScriptedLLM([spec(period="2026-05", payees=["UBER"]), spec(categories=["Rent & Home"])])
+    asker = Asker(llm, edf, cats, TODAY)
+    asker.ask("How much did I pay Uber in May 2026?")
+    asker.ask("When did I last pay rent?")  # the model only sees "pay rent?", which is as short as "and in June?"
+    assert len(llm.messages[1]) == len(llm.messages[0])
+
+
+def test_largest_and_last_payments(edf, cats):
+    paid = edf[(edf["debit"] > 0) & (edf["kind"] != "transfer")]
+    ans = answer(edf, cats, "Which 5 payments were the largest in October 2026?", period="2026-10", top=5)
+    assert list(ans.result["Paid"]) == list(paid[paid["month"] == "2026-10"]["debit"].round().nlargest(5))
+    assert ans.text.startswith("Largest 5 payments in Oct 2026: ₹") and ans.text.endswith("; and 2 more.")
+    ans = answer(edf, cats, "What was my single largest payment in 2025?", metric="other", period="2025", top=5)
+    assert list(ans.result["Paid"]) == [round(paid[paid["year"] == 2025]["debit"].max())]
+    assert ans.text.startswith("Largest payment from 1 Apr 2025 to 31 Dec 2025: ₹")
+    ans = answer(edf, cats, "When did I last pay rent?", metric="count", period="last-month", group_by="month")
+    assert ans.text == "Last payment on Rent & Home across all your data: ₹22,000 to Ramesh Kumar on 3 Oct 2026."
+    ans = answer(edf, cats, "What was my largest payment to a person in 2026?", period="2026")
+    assert ans.text.startswith("Largest payment on People from 1 Jan 2026 to 31 Oct 2026: ₹10,000 to Sunita Mehta on ")
+    ans = answer(edf, cats, "What was my last payment to Nobody?", payees=["NOBODY"])
+    assert ans.text == "No payment to Nobody across all your data." and ans.result.empty
+
+
 # --------------------------------------------------------------------------- does the form fit the question?
 
 @pytest.mark.parametrize("question", [
-    "How many Zomato orders over \u20b9400 did I have in 2026?", "Payments of more than Rs 1,000 in October",
-    "What was my single largest payment in 2025?", "How much was my last Swiggy order?",
+    "Which months did I spend more than 90,000?", "What was my largest payment excluding rent?",
     "On which date did I spend the most?", "How much do I spend on weekends?", "What do I spend on Fridays?",
-    "When did I last pay rent?", "How much do I spend per day?", "What did I spend each week in October?",
+    "When did I start paying rent?", "How much do I spend per day?", "What did I spend each week in October?",
+    "Which of my payments were above 20,000?", "What was my second largest payment?", "Orders over two thousand",
+    "How many orders over 400 and under 900 did I have?", "What was my last transfer to my own account?",
     "How much did I spend in October excluding rent?", "How many different payees did I pay in October?",
 ])
 def test_questions_the_form_has_no_field_for_go_straight_to_sql(edf, cats, question):
@@ -336,6 +419,13 @@ def test_questions_the_form_answers_stay_with_the_form(edf, cats, question, form
     ("How did Q3 2026 compare with Q2?", {"period": "2026-Q4", "compare": "previous_period"}),
     ("How did Q3 2026 compare with Q2?", {"period": "2026-07,2026-06"}),  # months, not quarters
     ("Which 3 categories did I spend the least on?", {"group_by": "category", "top": 3}),
+    ("What are my 5 biggest expenses?", {"top": 5}),  # without a grouping, "top" does nothing
+    ("Where did I spend the most in 2026?", {"period": "2026"}),
+    ("What was my largest payment in each month of 2026?", {"period": "2026"}),
+    ("What was my largest payment by card?", {}),  # the form has no field for how it was paid
+    ("What was my last salary payment?", {"categories": ["Salary"]}),
+    ("What was my last self transfer payment?", {"categories": ["Self Transfer"]}),
+    ("Was my largest order in May 2026 bigger than in June?", {"period": "2026-05,2026-06"}),
     ("What did I spend in the summer of 2026?", {"period": "2026-summer"}),
     ("What did I spend in January, May and June 2026?", {"period": "2026-01,2026-05,2026-06"}),  # no more than two
 ])
@@ -356,14 +446,17 @@ def test_any_form_the_model_can_fill_in_gets_an_answer(edf, cats):
                 return "```sql\nSELECT COUNT(*) AS n FROM txns\n```"
             return json.dumps(spec(
                 metric=rnd.choice([*METRICS, "balance", "other"]), also=rnd.choice(["none", *METRICS]),
-                period=",".join(rnd.choices(periods, k=rnd.choice([1, 1, 2, 3]))), compare=rnd.choice(["none", *COMPARE]),
-                group_by=rnd.choice(["none", *GROUPS]), categories=rnd.sample(list(cats), rnd.choice([0, 0, 1, 2])),
+                period=",".join(rnd.choices(periods, k=rnd.choice([1, 1, 2, 3]))),
+                compare=rnd.choice(["none", *COMPARE]), group_by=rnd.choice(["none", *GROUPS]),
+                categories=rnd.sample(list(cats), rnd.choice([0, 0, 1, 2])),
                 payees=rnd.sample(["UBER", "O'BRIEN", "%", "FOOD", "", "NOBODY"], rnd.choice([0, 0, 1, 2])),
                 top=rnd.choice([0, 0, 1, 500, -2])))
 
     asker = Asker(AnyForm(), edf, cats, TODAY)
-    for _ in range(400):
-        ans = asker.ask(rnd.choice(["How much?", "What did I spend this year or last month?", "and in September?"]), phrase=False)
+    questions = ["How much?", "What did I spend this year or last month?", "and in September?",
+                 "What did orders over 400 come to?", "My last bills under 2k", "When did I first pay?"]
+    for _ in range(600):
+        ans = asker.ask(rnd.choice(questions), phrase=False)
         display_frame(ans.result)
         assert "nan" not in ans.text and "None" not in ans.text, ans
 
@@ -371,12 +464,12 @@ def test_any_form_the_model_can_fill_in_gets_an_answer(edf, cats):
 # --------------------------------------------------------------------------- free-form fallback
 
 def test_follow_up_to_a_free_form_answer_keeps_its_query(edf, cats):
-    first = "SELECT COUNT(*) AS n FROM txns\nWHERE counterparty LIKE '%ZOMATO%' AND debit > 400 AND year = 2026"
+    first = "SELECT COUNT(*) AS n FROM txns\nWHERE counterparty LIKE '%ZOMATO%' AND weekday = 'Sun' AND year = 2026"
     llm = ScriptedLLM([f"```sql\n{first}\n```", f"```sql\n{first.replace('2026', '2025')}\n```",
                        spec(group_by="payee", top=5)])
     asker = Asker(llm, edf, cats, TODAY)
-    asker.ask("How many Zomato orders over 400 did I have in 2026?", phrase=False)
-    assert asker.ask("and in 2025?", phrase=False).mode == "sql"  # the form has no field for "over 400"
+    asker.ask("How many weekend Zomato orders did I have in 2026?", phrase=False)
+    assert asker.ask("and in 2025?", phrase=False).mode == "sql"  # the form has no field for weekends
     assert first in llm.messages[1][-2]["content"]
     assert asker.ask("Top 5 payees").mode == "structured"  # short, but not a follow-up
     assert "and in 2025?" not in [m["content"] for m in llm.messages[2]]
