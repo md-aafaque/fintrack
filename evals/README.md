@@ -90,7 +90,8 @@ free-form query.)
 
 A third run followed one more change: code now reads "my largest payment" and "orders over ₹500" by itself instead of
 sending them to the free-form query. That came from trying the app, not from either set, and it left both scores as they
-were. The numbers above are from this last run, because they should describe the code in this repository.
+were. The numbers above are from this last run, because they should describe the code in this repository. They hold
+for release 0.2.0: nothing behind `fin ask` changed between that commit and the release.
 
 ## What is compared
 
