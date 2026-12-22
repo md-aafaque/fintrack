@@ -4,10 +4,12 @@ Precedence - the first source that has an answer wins:
   1. overrides.csv     your correction for one specific transaction
   2. merchants.csv     merchant labels YOU set (source=user), e.g. your landlord -> Rent & Home
   3. [owner] names     transfers to/from your own name -> Self Transfer
-  4. rules.csv         ordered regex rules (ships with patterns for common Indian merchants)
-  5. merchants.csv     labels suggested by the local LLM (source=llm), asked once per merchant
-  6. person heuristic  'FIRSTNAME SURNAME' via UPI/IMPS/NEFT -> People
-  7. Uncategorized
+  4. rules.csv         ordered regex rules (ships with patterns for common Indian merchants). A few fixed texts
+                       of the banks, which those patterns would get wrong, come before them but after your rules
+  5. channel           cash from an ATM, bank charges and interest that no rule knows
+  6. merchants.csv     labels suggested by the local LLM (source=llm), asked once per merchant
+  7. person heuristic  'FIRSTNAME SURNAME' via UPI/IMPS/NEFT -> People
+  8. Uncategorized
 
 Because the LLM's answers are cached per merchant, categorisation is deterministic and
 re-running it never re-asks the model about a merchant it has already labelled.
@@ -22,7 +24,7 @@ from typing import Callable
 import pandas as pd
 
 from .config import Config
-from .defaults import DEFAULT_CATEGORIES, DEFAULT_ICONS, DEFAULT_RULES
+from .defaults import BANK_RULES, CHANNEL_CATEGORIES, DEFAULT_CATEGORIES, DEFAULT_ICONS, DEFAULT_RULES
 from .narration import looks_like_person
 from .util import RUPEE, fmt_inr, norm_space, now_iso, read_csv_str, write_csv_atomic
 
@@ -58,7 +60,16 @@ class Rule:
     direction: str
     min_amount: float | None
     max_amount: float | None
-    line: int
+    shipped: bool  # one of fintrack's own, not yours
+
+    def matches(self, text: str, amount: float) -> bool:
+        if self.direction == "debit" and amount >= 0 or self.direction == "credit" and amount <= 0:
+            return False
+        if self.min_amount is not None and abs(amount) < self.min_amount:
+            return False
+        if self.max_amount is not None and abs(amount) > self.max_amount:
+            return False
+        return self.regex.search(text) is not None
 
 
 # --------------------------------------------------------------------------- files
@@ -107,6 +118,7 @@ def load_rules(cfg: Config, cats: dict[str, Category]) -> tuple[list[Rule], list
     df = _read(cfg.rules_csv, RULE_COLUMNS) if cfg.rules_csv.exists() else default_rules_frame()
     rules: list[Rule] = []
     warnings: list[str] = []
+    shipped = {p for p, *_ in DEFAULT_RULES}
     for i, r in enumerate(df.itertuples(index=False), start=2):  # line 1 is the header
         pattern = str(r.pattern).strip()
         if not pattern or pattern.startswith("#"):
@@ -130,7 +142,7 @@ def load_rules(cfg: Config, cats: dict[str, Category]) -> tuple[list[Rule], list
             except ValueError:
                 return None
 
-        rules.append(Rule(rx, category, direction, num(r.min_amount), num(r.max_amount), i))
+        rules.append(Rule(rx, category, direction, num(r.min_amount), num(r.max_amount), pattern in shipped))
     return rules, warnings
 
 
@@ -219,11 +231,13 @@ class Categorizer:
     aliases: dict[str, str] = field(default_factory=dict)  # original payee key -> merged payee key
     names: dict[str, str] = field(default_factory=dict)  # payee key -> display name you chose
     notes: dict[str, tuple[str, str]] = field(default_factory=dict)  # txn_id -> (note, tags)
+    bank_rules: list[Rule] = field(default_factory=list)  # see defaults.BANK_RULES
 
     @classmethod
     def from_config(cls, cfg: Config) -> tuple["Categorizer", list[str]]:
         cats, w1 = load_categories(cfg)
         rules, w2 = load_rules(cfg, cats)
+        bank_rules = [Rule(re.compile(p, re.I), c, d, None, None, True) for p, c, d in BANK_RULES if c in cats]
         merchants = load_merchants(cfg)
         user_map, llm_map = {}, {}
         for r in merchants.itertuples(index=False):
@@ -237,23 +251,14 @@ class Categorizer:
         self_tokens = [set(n.upper().split()) for n in cfg.self_names if n.strip()]
         aliases, names = load_payee_map(cfg)
         notes = {r.txn_id: (r.note, r.tags) for r in load_annotations(cfg).itertuples(index=False) if r.txn_id}
-        return cls(cats, rules, user_map, llm_map, overrides, self_tokens, aliases, names, notes), w1 + w2
+        return cls(cats, rules, user_map, llm_map, overrides, self_tokens, aliases, names, notes, bank_rules), w1 + w2
 
     def _rule(self, narration: str, amount: float) -> Rule | None:
         text = narration.upper()
-        for rule in self.rules:
-            if rule.direction == "debit" and amount >= 0:
-                continue
-            if rule.direction == "credit" and amount <= 0:
-                continue
-            a = abs(amount)
-            if rule.min_amount is not None and a < rule.min_amount:
-                continue
-            if rule.max_amount is not None and a > rule.max_amount:
-                continue
-            if rule.regex.search(text):
-                return rule
-        return None
+        rule = next((r for r in self.rules if r.matches(text, amount)), None)
+        if rule is None or rule.shipped:
+            rule = next((r for r in self.bank_rules if r.matches(text, amount)), rule)
+        return rule
 
     def classify(self, txn_id: str, narration: str, counterparty: str, key: str, channel: str,
                  amount: float) -> tuple[str, str, str]:
@@ -270,6 +275,9 @@ class Categorizer:
         rule = self._rule(narration, amount)
         if rule is not None:
             return rule.category, "rule", ""
+        by_channel = CHANNEL_CATEGORIES.get((channel, "debit" if amount < 0 else "credit"))
+        if by_channel in self.cats:
+            return by_channel, "rule", ""
         if key and key in self.llm_map:
             return self.llm_map[key], "llm", ""
         if channel in _P2P_CHANNELS and looks_like_person(counterparty) and not _COMPANY.search(narration.upper()):
