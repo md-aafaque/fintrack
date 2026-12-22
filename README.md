@@ -4,11 +4,11 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
-Drop your Kotak or HDFC statements (PDF, Excel or CSV, any period) into a folder, run one command, and get a
-phone-friendly PDF report: where money came from, where it went, how this month compares with
-last month and last year, recurring payments, and anything unusual. Ask questions in plain English
-("how much did I spend on food last quarter?") answered by a small AI model running locally.
-Nothing is uploaded anywhere.
+Drop your Kotak or HDFC statements and those of your credit cards (PDF, Excel or CSV, any period) into a
+folder, run one command, and get a phone-friendly PDF report: where money came from, where it went, how
+this month compares with last month and last year, recurring payments, and anything unusual. Ask questions
+in plain English ("how much did I spend on food last quarter?") answered by a small AI model running
+locally. Nothing is uploaded anywhere.
 
 **[Try the live demo](https://fintrack-live-demo.vercel.app)**: the whole app in your browser, read-only and with
 made-up data. The AI model only runs on your own computer, so Ask replays its recorded replies to eight questions.
@@ -48,10 +48,11 @@ All of it is the made-up data from `fin demo`.
   which includes the `py` launcher that `setup.bat` uses.
 - **Edge, Chrome or Chromium**, which prints the PDF reports. Windows comes with Edge. If yours isn't
   found, set `FINTRACK_BROWSER` to its path. Without one, `fin report --basic` makes a plainer PDF.
-- **Statements from Kotak Mahindra Bank or HDFC Bank** (savings/current accounts). HDFC is new: it was
-  built from public descriptions of its formats and tested with made-up statements, not yet with a real
-  one. If fintrack misreads an amount, the balances don't add up and the file isn't imported. For other
-  banks, see [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-bank).
+- **Statements from Kotak Mahindra Bank or HDFC Bank** (savings/current accounts), and from
+  [credit cards](#credit-cards) of HDFC, ICICI, Axis and SBI. HDFC and the cards are new: they were built
+  from public descriptions of the formats and tested with made-up statements, not yet with real ones. If
+  fintrack misreads an amount, the balances don't add up and the file isn't imported. For other banks, see
+  [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-bank).
 - Optional: [Ollama](https://ollama.com) for the local AI features (8 GB RAM is enough).
 
 ## Quick start
@@ -183,6 +184,30 @@ Periods you can use anywhere: `2026-10`, `oct-2026`, `2026-Q3` (Jul–Sep), `202
 | `fin doctor` | Check installation, fonts, the browser that prints PDFs and the local AI |
 | `fin demo` | A sample project with made-up data. `--serve` runs it as a [public, read-only website](docs/live-demo.md) |
 
+## Credit cards
+
+A card's statement goes into `inbox\` like any other. Then you see what you bought instead of one line
+"Credit Card Bill".
+
+| Card | Formats |
+|---|---|
+| HDFC Bank | CSV, Excel, PDF (both layouts) |
+| ICICI Bank | CSV, PDF |
+| Axis Bank, SBI Card | PDF |
+
+- **Checked against its own totals.** A card's statement has no balance after each row. Instead, what you
+  owed before, minus your payments, plus your purchases must be what it says you owe now. If it isn't,
+  the file is refused. ICICI's CSV has no totals, so fintrack imports it but tells you that it couldn't check it.
+- **Nothing counts twice.** When the card's statement shows a payment that also left one of your imported
+  accounts, that bill becomes a *Self Transfer*, because the purchases are the spending. Without the
+  card's statement it stays a *Credit Card Bill*. The first bill after your card data begins pays for
+  purchases from before, so those are in no total.
+- **Refunds** reduce their own category. Fees, interest and GST are *Fees & Charges*.
+- Your balances stay those of your bank accounts. What you owe on a card isn't subtracted.
+- The PDF of a card often has another password than the one of your account. Then run `fin import` once for each.
+- **Another card?** Try `fin import statement.csv --account KOTAK-CARD-1234`. This reads any table with a
+  date, a description and an amount as a card's.
+
 ## How it stays correct
 
 - **Balance-chain verification.** Every bank row carries the balance after it, so each row must
@@ -195,7 +220,8 @@ Periods you can use anywhere: `2026-10`, `oct-2026`, `2026-Q3` (Jul–Sep), `202
 - **Duplicates are impossible.** Each transaction gets an id from (account, date, amount, balance
   after it). The same transaction gets the same id whether it came from a PDF or a CSV, a monthly
   or a quarterly statement. Two identical ₹20 tea payments on the same day stay two payments.
-  Re-importing a file is a no-op (files are also fingerprinted).
+  Re-importing a file is a no-op (files are also fingerprinted). On a credit card, date and amount decide,
+  and two complete statements of different months never share a purchase.
 - **Like-for-like comparisons.** If your data stops on the 15th, the month is compared with the
   1st–15th of earlier months, not with whole months.
 
@@ -208,7 +234,8 @@ First match wins:
 3. Your own name (config `self_names`): transfers between your accounts become *Self Transfer*
 4. `data/rules.csv`: ~35 ordered regex rules for Indian merchants (Swiggy, Zomato, Blinkit,
    Zerodha, BESCOM, IRCTC, CRED, LIC, ATM, interest, Kotak ActivMoney sweeps...)
-5. The kind of transaction, for ATM cash, bank charges and interest that no rule knows
+5. The kind of transaction, for ATM cash, bank charges and interest that no rule knows. On a credit card, your
+   payments and the bank's charges are recognised before the built-in rules, but after your own
 6. `data/merchants.csv` with `source=llm`: the local AI's guess, made **once per payee** and saved
 7. A person's name over UPI/IMPS/NEFT becomes *People*
 8. Otherwise *Uncategorized*
@@ -302,7 +329,7 @@ when asked. Passwords are never stored.
 
 | Symptom | Fix |
 |---|---|
-| "N row(s) do not reconcile" | The file is damaged or a page is missing. Download it again, preferably as CSV/Excel. `--force` imports anyway (not recommended) |
+| "N row(s) do not reconcile", or "... but it says ₹..." for a credit card | The file is damaged, a page is missing, or fintrack misread it. Download it again, preferably as CSV/Excel. `--force` imports anyway (not recommended) |
 | "no transaction table found" | A layout fintrack doesn't know yet. Try the Excel/CSV download; if the PDF is the only option, the parser is easy to extend (`src/fintrack/parsing/grid.py` synonyms) |
 | "Ollama installation is incomplete" | Reinstall Ollama from ollama.com (`winget install Ollama.Ollama`) |
 | `ollama list` says "could not locate ollama app" | Harmless (the tray app isn't installed): run `ollama serve` in another window first, or just use `fin`, which starts it itself |
@@ -316,11 +343,11 @@ Python 3.11+, `src/fintrack/`:
 
 | Module | Role |
 |---|---|
-| `parsing/` | file sniffing → grid → header detection by synonyms → rows → balance-chain verification. PDFs: ruled-table, horizontal-rule and word-position strategies, best one wins |
+| `parsing/` | file sniffing → grid → header detection by synonyms → rows → balance-chain verification. PDFs: ruled-table, horizontal-rule and word-position strategies, best one wins. `cards.py`: credit cards, checked against their totals |
 | `ledger.py` | CSV store, deterministic ids, overlap-safe merge, backups |
 | `reconcile.py` | ledger-wide balance continuity and statement coverage |
 | `narration.py` | channel and payee from UPI/IMPS/NEFT/card narrations |
-| `categorize.py` | precedence engine, LLM batch labelling with JSON-schema output |
+| `categorize.py` | precedence engine, matching card bills with their payment, LLM batch labelling with JSON-schema output |
 | `analytics.py` | periods (incl. Indian FY), like-for-like comparisons, recurring detection, insights |
 | `charts.py`, `report.py` | matplotlib charts (CVD-checked palette) and the reportlab PDF |
 | `ask.py` | question → form (JSON schema) → SQL → answer sentence; model-written SQL as the fallback, behind an SQLite authorizer (SELECT only) with retry-on-error |
@@ -338,14 +365,13 @@ Run tests with `"%LOCALAPPDATA%\fintrack\venv\Scripts\python.exe" -m pytest` on 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Never attach real statements
 to issues or pull requests.
 
-Natural next steps: credit-card statement import (so card spending is itemised instead of one
-"Credit Card Bill" line), more banks (add header synonyms and narration patterns), and a scheduled
-monthly report through Task Scheduler or cron (`fin import && fin report`).
+Natural next steps: more banks (add header synonyms and narration patterns), and a scheduled monthly
+report through Task Scheduler or cron (`fin import && fin report`).
 
 ## Disclaimer
 
 fintrack is an independent open-source project and is not affiliated with, endorsed by or
-supported by Kotak Mahindra Bank, HDFC Bank or any other bank. Its numbers come from your statements and
+supported by Kotak Mahindra Bank, HDFC Bank or any other bank or card issuer. Its numbers come from your statements and
 can be wrong if a statement is; always check important figures against your bank. It is not
 financial, tax or investment advice.
 

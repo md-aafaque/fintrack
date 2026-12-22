@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **Credit cards**: statements of HDFC (CSV, Excel, both PDF layouts), ICICI (CSV, PDF), Axis (PDF) and SBI Card (PDF).
+  Each is checked against its own totals and refused if it doesn't add up. A bill paid from one of your accounts no longer
+  counts as spending when the card's statement shows the payment, because its purchases do. Built from public descriptions
+  and tested with made-up statements, like HDFC below.
 - **HDFC Bank** statements (savings and current accounts): the Excel file, the Delimited text file and both PDF layouts,
   with what HDFC writes in its narrations. Built from public descriptions of the formats and tested with made-up
   statements, not yet with a real one.
@@ -19,6 +23,11 @@ All notable changes to this project are documented here. The format follows
 - ATM cash, bank charges and interest get their category even if no rule in `rules.csv` knows them.
 
 ### Fixed
+- "Missing statement" also appeared for days on which nothing happened, between two files that don't print their period
+  (such as HDFC's Delimited file). Now it only appears if the balance doesn't carry on.
+- The data health said "Verified" even if a statement without balances had been imported. Now it says which account has a
+  statement that couldn't be checked, and so does `fin check`.
+- Import page: "waiting in the inbox" stayed after the files had been imported.
 - The balance check skipped rows whose balance couldn't be read, so a file could count as verified with a wrong amount
   in it. These rows are now checked together with the next one that has a balance. `fin check` does the same.
 - With more than one account: the day view started with the balance of one account and ended with that of another, the
