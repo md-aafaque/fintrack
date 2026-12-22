@@ -22,7 +22,9 @@ if ! .venv/bin/python -m pip --version >/dev/null 2>&1; then
 fi
 echo "Installing fintrack and its libraries ..."
 .venv/bin/python -m pip install --upgrade pip --quiet
-.venv/bin/python -m pip install -e ".[dev]" --quiet
+# ready-made packages, even if a newer version exists only as source: the newest cryptography would
+# need a Rust compiler on an Intel Mac
+.venv/bin/python -m pip install -e ".[dev]" --prefer-binary --quiet
 .venv/bin/python -m fintrack --project . init
 echo
 echo "Setup complete. Try it with fake data:  ./fin demo"
