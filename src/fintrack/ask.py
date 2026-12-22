@@ -251,6 +251,16 @@ def resolve_period(text: str, today: date, data_min: date, data_max: date, fy_st
     return an.parse_period(s, today, fy_start)
 
 
+def form_periods(q: QuerySpec, today: date, data_min: date, data_max: date,
+                 fy_start: int = 4) -> list[tuple[str, an.Period]]:
+    """The period in a form, or the two to compare. Raises ValueError for anything else."""
+    texts = [t.strip("- ") for t in q.period.strip().lower().replace(" ", "-").split(",")]
+    periods = [(t, resolve_period(t, today, data_min, data_max, fy_start)) for t in texts]
+    if len(periods) > 2 or any(p.start.year < 1900 for _, p in periods):  # a small model may write 0001-01-01
+        raise ValueError(f"Not one or two periods: {q.period}")
+    return periods
+
+
 _CURRENT_PERIODS = {"this-month", "this-quarter", "this-year", "ytd", "this-fy", "fytd"}
 
 
@@ -319,12 +329,10 @@ class StructuredResult:
 
 def run_structured(conn: sqlite3.Connection, q: QuerySpec, today: date, data_min: date, data_max: date,
                    fy_start: int = 4) -> StructuredResult:
-    spec, _, versus = q.period.strip().lower().replace(" ", "-").partition(",")
-    p, other = resolve_period(spec, today, data_min, data_max, fy_start), None
-    if versus:
-        versus = versus.strip("-")
-        pair = [(p, spec), (resolve_period(versus, today, data_min, data_max, fy_start), versus)]
-        (other, _), (p, spec) = sorted(pair, key=lambda x: x[0].start)
+    periods = sorted(form_periods(q, today, data_min, data_max, fy_start), key=lambda x: x[1].start)
+    (spec, p), other = periods[-1], None
+    if len(periods) == 2:
+        other = periods[0][1]
         if q.group_by in ("month", "year"):
             q = replace(q, group_by="none")  # the two periods are the groups
         for compare, base in zip(COMPARE, (p.prev(), p.last_year())):
@@ -342,6 +350,8 @@ def run_structured(conn: sqlite3.Connection, q: QuerySpec, today: date, data_min
     if start > end:
         return StructuredResult(pd.DataFrame(), "", f"No data for {p.label}: your statements cover "
                                 f"{fmt_date(data_min)} to {fmt_date(data_max)}.")
+    if other is not None and (max(other.start, data_min), min(other.end, data_max)) == (start, end):
+        other = None  # the same days twice
     figures = [replace(q, metric=m) for m in (q.metric, q.also) if m != "none"]
     parts = [_figure(conn, f, p, other, start, end, data_min, data_max) for f in figures]
     table = parts[0].table if len(parts) == 1 else _side_by_side(parts, [_metric(f) for f in figures])
@@ -448,8 +458,8 @@ def _figure(conn: sqlite3.Connection, q: QuerySpec, p: an.Period, other: an.Peri
         return StructuredResult(table, ";\n".join(sqls), text + ".")
 
     col = label
-    if cur.empty:
-        return StructuredResult(cur, sql, f"No matching transactions {when}.{note}")
+    if cur.empty or cur[col].isna().all():  # no rows, or for example a savings rate without any income
+        return StructuredResult(cur.head(0), sql, f"No matching transactions {when}.{note}")
     adds_up = q.metric not in ("average_payment", "savings_rate")
     if group in ("month", "year", "weekday") and not q.top:
         hi, lo = cur[col].idxmax(), cur[col].idxmin()
@@ -543,8 +553,7 @@ def left_out(question: str, q: QuerySpec, today: date, data_min: date, data_max:
     known = {int(n) for n in re.findall(r"\d+", " ".join([q.period, *q.payees]))} | {q.top}
     quarters = set()
     financial = re.search(r"(?i)\bfy|financial|fiscal", question)
-    for text in q.period.split(","):
-        p = resolve_period(text.strip(), today, data_min, data_max, fy_start)
+    for _, p in form_periods(q, today, data_min, data_max, fy_start):
         for x in [p, p.prev(), p.last_year()] if q.compare != "none" else [p]:
             fy = x.start.year if x.start.month >= fy_start else x.start.year - 1
             known |= {x.start.day, x.end.day, x.start.month, x.end.month}
