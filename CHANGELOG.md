@@ -7,8 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- `fin demo --serve` runs the app as a public, read-only website with the made-up data, for a link that anyone can
-  open. With a Dockerfile and [steps to put it online](docs/live-demo.md).
+- A [live demo](https://fintrack-live-demo.vercel.app): the app as a public, read-only website with the made-up data.
+  `fin demo --serve` runs it on your own computer. With a Dockerfile and [steps to put it online](docs/live-demo.md).
 
 ### Changed
 - `fin demo` prints its sample reports with the browser, like `fin report`. Without one, it still makes the plainer PDF.
