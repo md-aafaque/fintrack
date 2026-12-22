@@ -19,6 +19,8 @@ env:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
+    # the slowest job takes 7 minutes; without a limit, a machine that freezes blocks the next run for 6 hours
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
