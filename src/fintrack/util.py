@@ -159,6 +159,15 @@ def fmt_date(d: date | str | None, with_year: bool = True) -> str:
 
 # --------------------------------------------------------------------------- formatting
 
+_BANK_NAMES = {"KOTAK": "Kotak", "AXIS": "Axis", "YES": "Yes Bank"}  # the other banks go by their initials
+
+
+def account_label(account: str) -> str:
+    """'KOTAK-4321' -> 'Kotak ••4321'."""
+    bank, _, last = account.partition("-")
+    return f"{_BANK_NAMES.get(bank, bank)} ••{last}" if last.isdigit() else account
+
+
 def group_indian(n: int) -> str:
     """12345678 -> '1,23,45,678' (lakh/crore grouping)."""
     s = str(abs(int(n)))

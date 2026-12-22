@@ -69,7 +69,7 @@ def parse_query(q: str) -> Query:
 
 def filter_transactions(edf: pd.DataFrame, *, start: date | None = None, end: date | None = None,
                         category: str = "", payee: str = "", direction: str = "", q: str = "",
-                        channel: str = "", tag: str = "", min_amount: float | None = None,
+                        channel: str = "", account: str = "", tag: str = "", min_amount: float | None = None,
                         max_amount: float | None = None, sort: str = "date_desc") -> pd.DataFrame:
     rows = edf
     if start:
@@ -86,6 +86,8 @@ def filter_transactions(edf: pd.DataFrame, *, start: date | None = None, end: da
         rows = rows[rows["debit"] > 0]
     if channel:
         rows = rows[rows["channel"] == channel.upper()]
+    if account:
+        rows = rows[rows["account"] == account]
     def tagged(frame: pd.DataFrame, t: str, prefix: bool) -> pd.Series:
         return frame["tags"].str.lower().str.split(";").apply(
             lambda xs: any((x.strip().startswith(t) if prefix else x.strip() == t) for x in xs))
@@ -179,12 +181,12 @@ def day_view(edf: pd.DataFrame, day: date, around: int = 0) -> dict:
     days = []
     for d in pd.date_range(start, end).date:
         sub = rows[rows["date"] == d.isoformat()]
-        bal = sub[sub["balance"].notna()]
+        held = an.account_balances(edf, d, d).sum() if sub["balance"].notna().any() else None
         days.append({
             "date": d.isoformat(), "count": int(len(sub)),
             "money_in": round(float(sub["credit"].sum()), 2), "money_out": round(float(sub["debit"].sum()), 2),
-            "opening": round(float(bal["balance"].iat[0] - bal["amount"].iat[0]), 2) if len(bal) else None,
-            "closing": round(float(bal["balance"].iat[-1]), 2) if len(bal) else None,
+            "opening": None if held is None else round(float(held["opening"]), 2),
+            "closing": None if held is None else round(float(held["closing"]), 2),
             "rows": [row_dict(r) for r in sub.itertuples(index=False)],
         })
     data_min, data_max = edf["date"].min(), edf["date"].max()

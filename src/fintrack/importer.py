@@ -22,7 +22,7 @@ from .ledger import (
 )
 from .parsing import SUPPORTED_SUFFIXES, ParsedStatement, StatementError, parse_statement
 from .reconcile import balance_gaps
-from .util import now_iso, sha256_file
+from .util import account_label, now_iso, sha256_file
 
 
 @dataclass
@@ -53,6 +53,32 @@ def expand(paths: list[Path]) -> list[Path]:
         else:
             out.append(p)
     return out
+
+
+def find_account(ledger: pd.DataFrame, stmt: ParsedStatement) -> str:
+    """The account to file a statement under: the one that it names. HDFC's text file names none, so its rows are
+    compared with the accounts you have at that bank: the same rows, or a balance that carries on, mean that it is
+    the same account. Otherwise your data could hold one account twice, under two names."""
+    names = {n for n in ledger["account"] if n.startswith(f"{stmt.bank}-")}
+    if stmt.account_known:  # the only other place it can be is where statements without a number go
+        names &= set() if stmt.account in names else {f"{stmt.bank}-MAIN"}
+    rows = {(t.date.isoformat(), t.amount, t.balance) for t in stmt.txns if t.balance is not None}
+    first, last = stmt.txns[0].date.isoformat(), stmt.txns[-1].date.isoformat()
+    matches: dict[str, int] = {}
+    for name in sorted(names):
+        g = ledger[ledger["account"] == name]
+        after = (g["balance"] * 100).round()
+        before = after - (g["credit"] * 100).round() + (g["debit"] * 100).round()
+        same = len(rows & set(zip(g["date"], after - before, after)))
+        comparable = sum(d in set(g["date"]) for d, _, _ in rows)
+        # balances on the last day up to this statement, and on the first day from its end on
+        ends = after[g["date"] == g["date"][g["date"] <= first].max()]
+        begins = before[g["date"] == g["date"][g["date"] >= last].min()]
+        carries_on = (stmt.opening_balance and stmt.opening_balance in set(ends)
+                      or stmt.closing_balance and stmt.closing_balance in set(begins))
+        if same * 2 > comparable or carries_on:
+            matches[name] = same
+    return max(matches, key=matches.get) if matches else stmt.account
 
 
 def run_import(cfg: Config, paths: list[Path], *, password: str | None = None, account: str | None = None,
@@ -89,12 +115,17 @@ def run_import(cfg: Config, paths: list[Path], *, password: str | None = None, a
             continue
         parsed.append((p, stmt))
 
-    parsed.sort(key=lambda x: (x[1].period_start, x[1].period_end))  # oldest first
+    # oldest first, but files without an account number last: they are matched with the others
+    parsed.sort(key=lambda x: (not x[1].account_known, x[1].period_start, x[1].period_end))
     new_log: list[dict] = []
     moves: list[tuple[Path, Path]] = []
     for p, stmt in parsed:
-        acct = (account or stmt.account).upper()
+        acct = (account or find_account(ledger, stmt)).upper()
         res = FileResult(p, "imported", stmt=stmt, account=acct, warnings=list(stmt.warnings))
+        if not account and acct != stmt.account:
+            res.warnings.append(f"Filed under {account_label(acct)}, because the balances match.")
+        elif not account and not stmt.account_known:
+            res.warnings.append(f"No account number found in the statement; filed under {account_label(acct)}.")
         if stmt.has_balance and stmt.chain_breaks and not force:
             res.status = "unverified"
             res.message = (f"{len(stmt.chain_breaks)} row(s) do not reconcile with the running balance, so the file "

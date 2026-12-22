@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
-Drop Kotak statements (PDF, Excel or CSV, any period) into a folder, run one command, and get a
+Drop your Kotak or HDFC statements (PDF, Excel or CSV, any period) into a folder, run one command, and get a
 phone-friendly PDF report: where money came from, where it went, how this month compares with
 last month and last year, recurring payments, and anything unusual. Ask questions in plain English
 ("how much did I spend on food last quarter?") answered by a small AI model running locally.
@@ -48,8 +48,10 @@ All of it is the made-up data from `fin demo`.
   which includes the `py` launcher that `setup.bat` uses.
 - **Edge, Chrome or Chromium**, which prints the PDF reports. Windows comes with Edge. If yours isn't
   found, set `FINTRACK_BROWSER` to its path. Without one, `fin report --basic` makes a plainer PDF.
-- **Statements from Kotak Mahindra Bank** (savings/current accounts). Other banks aren't supported
-  yet; see [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-bank).
+- **Statements from Kotak Mahindra Bank or HDFC Bank** (savings/current accounts). HDFC is new: it was
+  built from public descriptions of its formats and tested with made-up statements, not yet with a real
+  one. If fintrack misreads an amount, the balances don't add up and the file isn't imported. For other
+  banks, see [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-bank).
 - Optional: [Ollama](https://ollama.com) for the local AI features (8 GB RAM is enough).
 
 ## Quick start
@@ -61,8 +63,9 @@ All of it is the made-up data from `fin demo`.
    installs everything. On Linux or macOS, run `./setup.sh`, which does the same in `.venv`.
 3. **Try it with fake data first** (optional): `fin demo` builds a sample project in `demo\` from
    synthetic statements and writes two sample reports into `demo\reports\`.
-4. **Download your statements** from Kotak net banking. **Excel or CSV is better than PDF**: the
-   numbers come out exactly. Any date range works; overlapping ranges are fine.
+4. **Download your statements** from your bank's net banking. **Excel or CSV is better than PDF**: the
+   numbers come out exactly. HDFC calls its CSV file *Delimited*. Any date range works; overlapping
+   ranges are fine.
 5. Put the files in `inbox\` and run:
 
 ```
@@ -92,8 +95,8 @@ runs only on this PC; close the window to stop it.
 - **Transactions**: search, filter and act.
   - The search box understands `swiggy >500`, `<=2k`, `₹1499`, `#goa` (tags), `cat:food`, and
     bare numbers, which match an amount or a UPI/reference number.
-  - **Filters** add direction, amount range, payment method, tag and sort. Active filters show as
-    chips you can remove one by one.
+  - **Filters** add direction, amount range, payment method, tag and sort, and the account if you have
+    more than one. Active filters show as chips you can remove one by one.
   - Any filtered list shows a summary (total, per month, typical and largest payment) and a
     month-by-month chart; click a month to narrow to it.
   - **View whole day** on any date opens every transaction that day (or ±1/3/7 days), with the
@@ -185,6 +188,8 @@ Periods you can use anywhere: `2026-10`, `oct-2026`, `2026-Q3` (Jul–Sep), `202
 - **Balance-chain verification.** Every bank row carries the balance after it, so each row must
   satisfy `previous balance + amount = balance`. Every imported statement is checked this way; a
   file that doesn't reconcile (a misread digit, a missing page) is **refused**, not silently imported.
+- **One account stays one account.** HDFC's Delimited file doesn't say which account it is for. fintrack
+  files it under the account whose rows or balances it matches, so nothing is counted twice.
 - **Missing statements are detected.** The same check runs across the whole ledger, so if you
   forget a month the report and `fin check` say exactly which dates are missing.
 - **Duplicates are impossible.** Each transaction gets an id from (account, date, amount, balance
@@ -203,9 +208,10 @@ First match wins:
 3. Your own name (config `self_names`): transfers between your accounts become *Self Transfer*
 4. `data/rules.csv`: ~35 ordered regex rules for Indian merchants (Swiggy, Zomato, Blinkit,
    Zerodha, BESCOM, IRCTC, CRED, LIC, ATM, interest, Kotak ActivMoney sweeps...)
-5. `data/merchants.csv` with `source=llm`: the local AI's guess, made **once per payee** and saved
-6. A person's name over UPI/IMPS/NEFT becomes *People*
-7. Otherwise *Uncategorized*
+5. The kind of transaction, for ATM cash, bank charges and interest that no rule knows
+6. `data/merchants.csv` with `source=llm`: the local AI's guess, made **once per payee** and saved
+7. A person's name over UPI/IMPS/NEFT becomes *People*
+8. Otherwise *Uncategorized*
 
 Each category has a *kind*, so the totals mean something. **Investments** (SIPs, stocks, FD) are
 savings, not spending. **Self transfers** are ignored. **Refunds** reduce the spending of the
@@ -333,13 +339,13 @@ Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Never attach 
 to issues or pull requests.
 
 Natural next steps: credit-card statement import (so card spending is itemised instead of one
-"Credit Card Bill" line), other banks (add header synonyms and narration patterns), and a scheduled
+"Credit Card Bill" line), more banks (add header synonyms and narration patterns), and a scheduled
 monthly report through Task Scheduler or cron (`fin import && fin report`).
 
 ## Disclaimer
 
 fintrack is an independent open-source project and is not affiliated with, endorsed by or
-supported by Kotak Mahindra Bank or any other bank. Its numbers come from your statements and
+supported by Kotak Mahindra Bank, HDFC Bank or any other bank. Its numbers come from your statements and
 can be wrong if a statement is; always check important figures against your bank. It is not
 financial, tax or investment advice.
 

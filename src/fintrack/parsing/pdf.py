@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
-from .grid import classify_header, map_header
+from ..util import parse_amount, parse_date
+from .grid import SUMMARY, classify_header, map_header
 from .model import PasswordRequired, StatementError
 
 Grid = list[list[Any]]
@@ -68,6 +70,12 @@ def meta_text(pdf) -> str:
     return "\n".join(out)
 
 
+def signature(pdf) -> str:
+    """Lines on page 1 that hold nothing but a bank's name: some print it only at the foot, and the top as a picture."""
+    text = pdf.pages[0].extract_text() or ""
+    return "\n".join(re.findall(r"(?im)^\W*[a-z ]+ bank (?:ltd|limited)\W*$", text))
+
+
 def _group_lines(words: list[dict], tol: float = 3.0) -> list[list[dict]]:
     words = sorted(words, key=lambda w: (w["top"], w["x0"]))
     lines: list[list[dict]] = []
@@ -101,8 +109,30 @@ def _columns(labels: list[dict]) -> list[dict]:
             for lb in labels]
 
 
-def _assign(word: dict, cols: list[dict]) -> int:
+def _left_edges(labels: list[dict], rows: list[list[dict]]) -> list[float] | None:
+    """Where each column starts, from the space that its title and its cells take up in all rows. The title alone
+    isn't enough: HDFC centres it, so narrations start far to the left of it. None if two columns overlap."""
+    spans = sorted([[lb["x0"], lb["x1"], 1] for lb in labels] + [[w["x0"], w["x1"], 0] for line in rows for w in line])
+    merged: list[list] = []  # [left, right, number of titles]
+    for x0, x1, titles in spans:
+        if merged and x0 <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], x1)
+            merged[-1][2] += titles
+        else:
+            merged.append([x0, x1, titles])
+    if any(m[2] > 1 for m in merged):
+        return None
+    while len(merged) > len(labels):  # close the smallest gap, e.g. a space between two words of a narration
+        gaps = [(b[0] - a[1], i) for i, (a, b) in enumerate(zip(merged, merged[1:])) if a[2] + b[2] < 2]
+        _, i = min(gaps)
+        merged[i:i + 2] = [[merged[i][0], merged[i + 1][1], merged[i][2] + merged[i + 1][2]]]
+    return [m[0] for m in merged]
+
+
+def _assign(word: dict, cols: list[dict], edges: list[float] | None = None) -> int:
     """Numbers are right-aligned under their header; text starts at its column's left edge."""
+    if edges:
+        return max((i for i, x in enumerate(edges) if x - 1 <= word["x0"]), default=0)
     if _AMOUNT_WORD.match(word["text"].replace("₹", "")):
         right = [(abs(word["x1"] - c["x1"]), i) for i, c in enumerate(cols) if c["right"]]
         if right and min(right)[0] <= 30:
@@ -114,29 +144,163 @@ def _assign(word: dict, cols: list[dict]) -> int:
     return min(range(len(cols)), key=lambda i: abs((cols[i]["x0"] + cols[i]["x1"]) / 2 - center))
 
 
+def _is_dated(line: list[dict]) -> bool:
+    return (parse_date(" ".join(w["text"] for w in line)) is not None
+            and any(_AMOUNT_WORD.match(w["text"].replace("₹", "")) for w in line))
+
+
+def _letterhead(pages: list[list[list[dict]]]) -> set[tuple[int, int]]:
+    """(page, line) of what stands above the table on page 1, and again at the same height on a later page."""
+    seen: set[tuple[int, str]] = set()
+    found = set()
+    for p, lines in enumerate(pages):
+        for i, line in enumerate(lines):
+            if _is_dated(line):
+                break
+            text = re.sub(r"(?i)(page\W*(?:no)?\W*)\d+", r"\1", " ".join(w["text"] for w in line))
+            where = (round(line[0]["top"]), text)
+            if p == 0:
+                seen.add(where)
+            elif where in seen:
+                found.add((p, i))
+    return found
+
+
+@dataclass
+class _Row:
+    page: int
+    top: float
+    cells: list[str]
+    kind: str  # row: a date and an amount | text: only a piece of narration | other
+    letterhead: bool = False
+    above: list["_Row"] = field(default_factory=list)
+    below: list["_Row"] = field(default_factory=list)
+
+    def merged(self, narration: int, ref: int | None) -> list[str]:
+        """The cells, with the pieces of narration above and below in reading order."""
+        parts = [*self.above, self, *self.below]
+        cells = list(self.cells)
+        cells[narration] = "\n".join(p.cells[narration] for p in parts if p.cells[narration])
+        if ref is not None:
+            cells[ref] = "".join(p.cells[ref] for p in parts)
+        return cells
+
+
+_LINE_GAP = 2.5  # the lines of one narration are at most this many text heights apart
+
+
+def _widest_gap(pieces: list[_Row], before: _Row | None, after: _Row) -> int:
+    """How many of the pieces come before the widest gap between the two lines around them."""
+    if before is None:
+        return 0
+    tops = [before.top, *(p.top for p in pieces), after.top]
+    gaps = [round(b - a, 1) for a, b in zip(tops, tops[1:])]
+    return max(range(len(gaps)), key=lambda k: (gaps[k], k))
+
+
+def _attach(rows: list[_Row], height: float) -> None:
+    """Give each piece of narration to its row. Most banks go on below the row; some centre the row between the pieces."""
+    runs = []  # neighbouring pieces, with the lines around them on the same page and the last row before them
+    last: _Row | None = None
+    i = 0
+    while i < len(rows):
+        if rows[i].kind != "text":
+            last = rows[i] if rows[i].kind == "row" else last
+            i += 1
+            continue
+        j = i
+        while j < len(rows) and rows[j].kind == "text" and rows[j].page == rows[i].page:
+            j += 1
+        before = rows[i - 1] if i and rows[i - 1].page == rows[i].page else None
+        after = rows[j] if j < len(rows) and rows[j].page == rows[i].page and rows[j].kind == "row" else None
+        runs.append((rows[i:j], before, after, last))
+        i = j
+
+    # text between the titles and the first row, or closer to the next row than to the one before
+    centred = any(after and (last is None or before is last and _widest_gap(pieces, before, after) < len(pieces))
+                  for pieces, before, after, last in runs)
+    for pieces, before, after, last in runs:
+        top_of_page = before is None or before.letterhead
+        cut = len(pieces)
+        if centred and after:
+            cut = _widest_gap(pieces, before, after)
+            after.above = pieces[cut:]
+        if last is None or (centred or after is None if top_of_page else before.kind == "other"):
+            continue  # nothing here goes on from the row before
+        for piece in pieces[:cut]:
+            above = last.below[-1] if last.below else last
+            if piece.letterhead or piece.page == above.page and piece.top - above.top > _LINE_GAP * height:
+                break
+            last.below.append(piece)
+
+
 def _words_grid(pdf) -> Grid:
-    """Fallback for tables without ruling lines: place each word in a column using the
-    positions of the header labels (alignment-aware)."""
-    grid: Grid = []
-    cols: list[dict] | None = None
-    for page in pdf.pages:
-        words = page.extract_words(x_tolerance=1.5, y_tolerance=2.5, keep_blank_chars=False)
-        for line in _group_lines(words):
+    """Fallback for tables without ruling lines: place each word in a column by its position."""
+    pages = [_group_lines(page.extract_words(x_tolerance=1.5, y_tolerance=2.5, keep_blank_chars=False))
+             for page in pdf.pages]
+    letterhead = _letterhead(pages)
+    # the table starts at a line of column titles; the titles may come back on every page
+    tables: list[tuple[list[dict] | None, list[tuple[int, bool, list[dict]]]]] = [(None, [])]
+    for p, lines in enumerate(pages):
+        for i, line in enumerate(lines):
             labels = _labels(line)
-            texts = [lb["text"] for lb in labels]
-            if map_header(texts) is not None:
-                cols = _columns(labels)
-                grid.append(texts)
-                continue
-            if cols is None:
-                grid.append([" ".join(w["text"] for w in line)])
-                continue
-            cells = [""] * len(cols)
-            for w in line:
-                idx = _assign(w, cols)
-                cells[idx] = (cells[idx] + " " + w["text"]).strip()
-            grid.append(cells)
+            if map_header([lb["text"] for lb in labels]) is not None:
+                tables.append((labels, []))
+            else:
+                tables[-1][1].append((p, (p, i) in letterhead, line))
+    grid: Grid = [[" ".join(w["text"] for w in line)] for *_, line in tables[0][1]]
+    # titles that are the same on every page make one table, so its columns are measured on all rows
+    groups: list[tuple[list[dict], list[tuple[int, bool, list[dict]]]]] = []
+    for labels, lines in tables[1:]:
+        if groups and [lb["text"] for lb in groups[-1][0]] == [lb["text"] for lb in labels]:
+            groups[-1][1].extend(lines)
+        else:
+            groups.append((labels, list(lines)))
+    for labels, lines in groups:
+        grid.extend(_table(labels, lines))
     return grid
+
+
+def _table(labels: list[dict], lines: list[tuple[int, bool, list[dict]]]) -> Grid:
+    titles = [lb["text"] for lb in labels]
+    mapping = map_header(titles)
+    cols = _columns(labels)
+    dated = [line for *_, line in lines if _is_dated(line)]
+    edges = _left_edges(labels, dated) if dated else None
+    narration, ref = mapping.get("narration"), mapping.get("ref")
+    text_only = {mapping.get(k) for k in ("narration", "ref", "serial", "value_date")}
+    rows: list[_Row] = []
+    starts: list[tuple[float, int]] = []  # where the narration begins in each row
+    after: Grid = []
+    for page, letterhead, line in lines:
+        if after or SUMMARY.search(" ".join(w["text"] for w in line)):
+            after.append([lb["text"] for lb in _labels(line)])
+            continue
+        cells = [""] * len(cols)
+        for w in line:
+            i = _assign(w, cols, edges)
+            if i == narration and not cells[i]:
+                starts.append((w["x0"], len(rows)))
+            cells[i] = (cells[i] + " " + w["text"]).strip()
+        kind = "other"
+        if parse_date(cells[mapping["date"]]) and any(c["right"] and parse_amount(cell)[0] is not None
+                                                      for c, cell in zip(cols, cells)):
+            kind = "row"
+        elif narration is not None and cells[narration] and all(not c for i, c in enumerate(cells) if i not in text_only):
+            kind = "text"
+        rows.append(_Row(page, line[0]["top"], cells, kind, letterhead))
+    left = sorted(x for x, _ in starts)[len(starts) // 2] if starts else 0
+    for x, i in starts:
+        if x - left > 1:  # a line that was cut just before a space begins with it
+            rows[i].cells[narration] = " " + rows[i].cells[narration]
+    heights = sorted(w["bottom"] - w["top"] for line in dated for w in line)
+    if narration is not None and heights:
+        _attach(rows, heights[len(heights) // 2])
+    out: Grid = [titles]
+    for r in rows:
+        if r.kind != "text":
+            out.append(r.merged(narration, ref) if narration is not None and r.kind == "row" else r.cells)
+    return out + after
 
 
 def candidates(pdf) -> Iterator[tuple[str, Grid]]:

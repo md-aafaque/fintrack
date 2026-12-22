@@ -93,6 +93,21 @@ DEFAULT_ICONS: dict[str, str] = {
     "Investments": "📊", "Self Transfer": "🔄", "Uncategorized": "❔",
 }
 
+# Texts that a bank prints in a fixed form. They beat the general patterns below, which would get them wrong (the fee for
+# an ATM isn't cash, a card bill isn't a utility bill), but not a rule that the user wrote. They aren't in rules.csv,
+# because a project keeps the one it was created with.
+BANK_RULES: list[tuple[str, str, str]] = [
+    (r"^FEE-ATM\b", "Fees & Charges", "debit"),
+    (r"^CC \d+X+\d{4}\b|^IB BILLPAY DR-\w+-\d+X+\d{4}\b", "Credit Card Bill", "debit"),
+]
+
+# When no rule matches, the kind of transaction can still say enough.
+CHANNEL_CATEGORIES: dict[tuple[str, str], str] = {
+    ("ATM", "debit"): "Cash Withdrawal",
+    ("CHARGES", "debit"): "Fees & Charges",
+    ("INTEREST", "credit"): "Interest",
+}
+
 # Ordered: the first matching rule wins. Patterns are case-insensitive regular
 # expressions matched against the narration. direction: any | debit | credit
 DEFAULT_RULES: list[tuple[str, str, str, str]] = [
@@ -109,7 +124,7 @@ DEFAULT_RULES: list[tuple[str, str, str, str]] = [
     # ---- investing, insurance, debt
     (r"ZERODHA|GROWW|NEXTBILLION|UPSTOX|\bRKSV\b|ANGEL ?ONE|ANGEL BROKING|5 ?PAISA|PAYTM MONEY|KUVERA|INDMONEY|"
      r"INDSTOCKS|SMALLCASE|\bDHAN\b|FYERS|ICICI ?SEC|ICICIDIRECT|HDFC ?SEC|KOTAK ?SEC|MOTILAL|SHAREKHAN|"
-     r"MUTUAL ?FUND|\bMF\b|\bSIP\b|\bCAMS\b|CAMSPAY|KFIN|KARVY|BSE ?LTD|BSE ?STAR|BSESTAR|\bICCL\b|"
+     r"MUTUAL ?FUND|\bMF\b|\bSIP\b|\bCAMS\b|CAMSPAY|KFIN|KARVY|BSE ?LTD|BSE LIMITED|BSE ?STAR|BSESTAR|\bICCL\b|"
      r"INDIAN CLEARING|NSE CLEARING|\bNSCCL\b|\bNSDL\b|\bCDSL\b|\bPPF\b|\bNPS\b|NATIONAL PENSION|"
      r"SOVEREIGN GOLD|\bSGB\b|\bELSS\b|(?<!CARD )(?<!DC )\bAMC\b(?! ?(CHG|CHRG|CHARGE|FEE))|"
      r"ASSET MANAGEMENT|DIGIGOLD|SAFEGOLD|AUGMONT|MMTC|"

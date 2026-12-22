@@ -6,7 +6,7 @@ labels: parsing
 
 > **Don't attach your statement.** Describe its layout with made-up values instead.
 
-**Bank and file type** (e.g. Kotak, PDF / XLS / XLSX / CSV):
+**Bank and file type** (e.g. HDFC, PDF / XLS / XLSX / CSV / TXT):
 
 **Error message from `fin import`:**
 

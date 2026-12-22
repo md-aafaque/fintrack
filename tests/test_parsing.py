@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 
 from fintrack.demo import DEMO_FILES, statement_transactions, write_csv, write_pdf_plain, write_pdf_ruled, write_xlsx
-from fintrack.parsing import PasswordRequired, parse_statement
+from fintrack.parsing import PasswordRequired, find_bank, parse_statement
 from fintrack.parsing.grid import classify_header, map_header
 
 TRUTH = statement_transactions()
@@ -126,3 +126,64 @@ def test_kotak_csv_header_with_two_drcr_columns():
 def test_non_header_rows_are_not_headers():
     assert map_header(["01-04-2025", "UPI/SWIGGY/1/UPI", "", "250.00", "", "1,000.00"]) is None
     assert map_header(["Statement Date", "01-04-2025"]) is None
+
+
+def _statement(path, rows, closing=""):
+    lines = ["Account No.,XXXXXX5555", "Opening Balance,1000.00", "", "Date,Description,Debit,Credit,Balance", *rows, closing]
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return parse_statement(path)
+
+
+def test_a_row_without_a_balance_is_checked_with_the_next_one(tmp_path):
+    good = ["01-05-2025,UPI/A/1/UPI,100.00,,900.00", "02-05-2025,UPI/B/2/UPI,50.00,,", "03-05-2025,UPI/C/3/UPI,,25.00,875.00"]
+    assert _statement(tmp_path / "good.csv", good).verified
+    bad = [good[0], "02-05-2025,UPI/B/2/UPI,,50.00,", good[2]]  # the payment read as income
+    stmt = _statement(tmp_path / "bad.csv", bad)
+    assert not stmt.verified and stmt.chain_breaks == [2]
+
+
+def test_a_last_row_without_a_balance_needs_the_closing_balance(tmp_path):
+    rows = ["01-05-2025,UPI/A/1/UPI,100.00,,900.00", "02-05-2025,UPI/B/2/UPI,50.00,,"]
+    stmt = _statement(tmp_path / "a.csv", rows)
+    assert not stmt.verified and stmt.chain_breaks == [1]
+    assert stmt.warnings == ["The last row has no balance, so it can't be checked."]
+    assert _statement(tmp_path / "b.csv", rows, "Closing Balance,,,,850.00").verified
+    assert not _statement(tmp_path / "c.csv", rows, "Closing Balance,,,,849.00").verified
+
+
+def test_balances_that_cannot_be_read_are_not_a_missing_column(tmp_path):
+    rows = ["01-05-2025,UPI/A/1/UPI,100.00,,n/a", "02-05-2025,UPI/B/2/UPI,50.00,,n/a"]
+    stmt = _statement(tmp_path / "a.csv", rows)
+    assert stmt.has_balance and not stmt.verified and stmt.chain_breaks
+
+
+@pytest.mark.parametrize("summary", [
+    ["Statement Summary,,,,", "Opening Balance,Dr Count,Debits,Credits,Closing Bal", "1000.00,1,100.00,0.00,{closing}"],
+    ["Account Statement Summary,,,,", "Opening Balance,1000.00,,,", "Closing Balance,{closing},,,"],
+])
+def test_totals_under_the_table(tmp_path, summary):
+    """The first total could also be read as an Excel date with an amount, so nothing after the title is a row."""
+    row = "01-05-2025,UPI/A/1/UPI,100.00,,900.00"
+    stmt = _statement(tmp_path / "a.csv", [row, *(line.format(closing="900.00") for line in summary)])
+    assert stmt.verified and len(stmt.txns) == 1
+    assert (stmt.opening_balance, stmt.closing_balance) == (1000_00, 900_00)
+    stmt = _statement(tmp_path / "b.csv", [row, *(line.format(closing="800.00") for line in summary)])
+    assert not stmt.verified  # a row is missing
+
+
+def test_a_file_that_quotes_nothing(tmp_path):
+    """A comma in a narration moves the amounts one column to the right, here in the last row too."""
+    stmt = _statement(tmp_path / "a.csv", ["01-05-2025,NEFT DR-A-NETBANK, MUM-1,100.00,,900.00",
+                                           "02-05-2025,UPI/B, C AND D/2/UPI,50.00,,850.00"])
+    assert stmt.verified
+    assert [(t.narration, t.amount) for t in stmt.txns] == [("NEFT DR-A-NETBANK, MUM-1", -100_00), ("UPI/B, C AND D/2/UPI", -50_00)]
+
+
+@pytest.mark.parametrize("text, bank", [
+    ("Branch: opposite Kotak Mahindra Bank, Pune\nRTGS/NEFT IFSC : HDFC0000001", "HDFC"),  # the code beats a name
+    ("HDFC BANK Ltd. Page No .: 1\nOld account: Kotak Mahindra Bank", "HDFC"),  # else the first name
+    ("Kotak Mahindra Bank\nIFSC Code: KKBK0000001", "KOTAK"),
+    ("IFSC: ABCD0000001", None),
+])
+def test_which_bank(text, bank):
+    assert find_bank(text) == bank

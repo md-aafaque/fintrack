@@ -126,10 +126,10 @@
         { sub: "Indicative only, from this account. Verify with Form 16, 26AS and AIS; most deductions need the old regime." });
     }
     const h = d.health, lines = [];
-    const acct = a => { const [bank, last] = a.split("-"); return /^\d+$/.test(last || "") ? bank[0] + bank.slice(1).toLowerCase() + " ••" + last : a; };
-    for (const c of h.coverage) lines.push(`${esc(acct(c.account))}: statements cover ${c.spans.map(s => fdate(s[0]) + " – " + fdate(s[1])).join(", ")}.`);
-    for (const m of h.missing) lines.push(`<span class="bad">Missing statement:</span> ${fdate(m.start)} – ${fdate(m.end)}. Import it so totals are complete.`);
-    for (const g of h.gaps.slice(0, 3)) lines.push(`<span class="bad">Balance jump</span> between ${fdate(g.after)} and ${fdate(g.at)} (${inr(g.missing_net, true)} unaccounted).`);
+    const of = x => d.accounts.length > 1 ? esc(x.account) + ", " : "";
+    for (const c of h.coverage) lines.push(`${esc(c.account)}: statements cover ${c.spans.map(s => fdate(s[0]) + " – " + fdate(s[1])).join(", ")}.`);
+    for (const m of h.missing) lines.push(`<span class="bad">Missing statement:</span> ${of(m)}${fdate(m.start)} – ${fdate(m.end)}. Import it so totals are complete.`);
+    for (const g of h.gaps.slice(0, 3)) lines.push(`<span class="bad">Balance jump:</span> ${of(g)}between ${fdate(g.after)} and ${fdate(g.at)} (${inr(g.missing_net, true)} unaccounted).`);
     if (!h.gaps.length) lines.push(`<span class="good">Verified:</span> every transaction reconciles with the bank's running balance.`);
     if (h.uncategorized.count) lines.push(`${h.uncategorized.count} transaction(s), ${inr(h.uncategorized.amount)} out, are uncategorised.`);
     html += card("Data health", `<ul class="health">${lines.map(l => `<li>${l}</li>`).join("")}</ul>`, { cls: "health-card" });

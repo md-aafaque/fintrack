@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fintrack"
 version = "0.3.0"
-description = "Local-first personal finance tracker for Indian bank statements (Kotak first)."
+description = "Local-first personal finance tracker for Indian bank statements (Kotak and HDFC)."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Md Aafaque Tabish" }]
 requires-python = ">=3.11"
-keywords = ["personal-finance", "budget", "bank-statements", "india", "upi", "kotak", "ollama", "local-first"]
+keywords = ["personal-finance", "budget", "bank-statements", "india", "upi", "kotak", "hdfc", "ollama", "local-first"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",
