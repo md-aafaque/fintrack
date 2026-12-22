@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- The project moved to [md-aafaque/fintrack](https://github.com/md-aafaque/fintrack); links, package metadata and
+  the license holder now say so.
+
 ## [0.1.0] - 2026-11-19
 
 First public release.
@@ -20,4 +26,4 @@ First public release.
   payees and people balances, categories and rules, budgets, alerts, upcoming payments, undo.
 - `fin demo`: a sample project built from synthetic statements.
 
-[0.1.0]: https://github.com/aafaque2/fintrack/releases/tag/v0.1.0
+[0.1.0]: https://github.com/md-aafaque/fintrack/releases/tag/v0.1.0

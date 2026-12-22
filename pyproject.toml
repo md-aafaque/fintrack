@@ -9,7 +9,7 @@ description = "Local-first personal finance tracker for Indian bank statements (
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "aafaque2" }]
+authors = [{ name = "Md Aafaque Tabish" }]
 requires-python = ">=3.11"
 keywords = ["personal-finance", "budget", "bank-statements", "india", "upi", "kotak", "ollama", "local-first"]
 classifiers = [
@@ -35,9 +35,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/aafaque2/fintrack"
-Issues = "https://github.com/aafaque2/fintrack/issues"
-Changelog = "https://github.com/aafaque2/fintrack/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/md-aafaque/fintrack"
+Issues = "https://github.com/md-aafaque/fintrack/issues"
+Changelog = "https://github.com/md-aafaque/fintrack/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

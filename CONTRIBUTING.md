@@ -17,7 +17,7 @@ synthetic statements; tests should use those, never real ones.
 Requires Python 3.11+.
 
 ```
-git clone https://github.com/aafaque2/fintrack.git
+git clone https://github.com/md-aafaque/fintrack.git
 cd fintrack
 python -m venv .venv
 .venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate

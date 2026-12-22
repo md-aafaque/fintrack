@@ -1,6 +1,6 @@
 # fintrack: your bank statements, understood, on your own computer
 
-[![tests](https://github.com/aafaque2/fintrack/actions/workflows/tests.yml/badge.svg)](https://github.com/aafaque2/fintrack/actions/workflows/tests.yml)
+[![tests](https://github.com/md-aafaque/fintrack/actions/workflows/tests.yml/badge.svg)](https://github.com/md-aafaque/fintrack/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
@@ -29,7 +29,7 @@ inbox/  ──►  fin import  ──►  data/transactions.csv  ──►  fin 
 
 ## Quick start
 
-1. **Get the code:** `git clone https://github.com/aafaque2/fintrack.git` (or *Code → Download ZIP*
+1. **Get the code:** `git clone https://github.com/md-aafaque/fintrack.git` (or *Code → Download ZIP*
    on GitHub and unzip it), and open the folder.
 2. **One-time setup:** double-click `setup.bat`. It creates a Python environment in
    `%LOCALAPPDATA%\fintrack` (outside OneDrive, so thousands of library files are not synced) and

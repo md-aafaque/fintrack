@@ -5,7 +5,7 @@ fintrack handles bank statements, so security reports are taken seriously.
 ## Reporting a vulnerability
 
 Please **don't open a public issue**. Report it privately through GitHub's
-[private vulnerability reporting](https://github.com/aafaque2/fintrack/security/advisories/new)
+[private vulnerability reporting](https://github.com/md-aafaque/fintrack/security/advisories/new)
 ("Security" tab → "Report a vulnerability"). Include steps to reproduce, and never include
 real financial data.
 
