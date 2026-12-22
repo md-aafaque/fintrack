@@ -10,6 +10,9 @@ last month and last year, recurring payments, and anything unusual. Ask question
 ("how much did I spend on food last quarter?") answered by a small AI model running locally.
 Nothing is uploaded anywhere.
 
+**[Try the live demo](https://fintrack-live-demo.vercel.app)**: the whole app in your browser, read-only and with
+made-up data. The AI model only runs on your own computer, so Ask replays its recorded replies to eight questions.
+
 ```
 inbox/  ──►  fin import  ──►  data/transactions.csv  ──►  fin report  ──►  reports/*.pdf  (open on your phone)
                  │                     ▲                                     fin ask "..."
