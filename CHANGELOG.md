@@ -6,11 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `fin demo --serve` runs the app as a public, read-only website with the made-up data, for a link that anyone can
+  open. With a Dockerfile and [steps to put it online](docs/live-demo.md).
+
+### Changed
+- `fin demo` prints its sample reports with the browser, like `fin report`. Without one, it still makes the plainer PDF.
+- `fin demo --reset` only deletes a demo. Before, `fin demo --reset --dir <folder>` deleted the data, statements and
+  reports in any folder you named.
+
 ### Fixed
 - `fin ask` and the Ask page: after a free-form query, code now writes the line above the table. The model wrote it
   before, and could contradict a right number ("No matching data was found"). For a single number the Ask page shows no
   table, so there the answer was lost. This also saves a call to the model.
 - `fin ask --no-summary` showed nothing at all when the result was a single number.
+- App: messages now appear in front of an open dialog. On a phone, the dialog covered them completely.
+- App: the category picker offers "＋ Create" only when you typed a new name.
+- `fin ui` no longer prints an error in its window when you open another page before the last one has loaded.
 - `setup.sh` on an Intel Mac installs ready-made libraries. Before, it compiled one, which needs a Rust compiler.
 
 ## [0.2.0] - 2026-12-22

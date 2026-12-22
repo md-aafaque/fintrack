@@ -776,10 +776,10 @@
 
   V.ask = async function (main) {
     if (!has()) return noData(main);
-    const ai = App.state.meta.ai.state;
-    const examples = ["How much did I spend on food last month?", "Compare my spending this year with last year",
-                      "Top 10 payees this financial year", "Savings rate by month this year", "How much did I pay Swiggy vs Zomato?"];
-    main.innerHTML = head("Ask", `<span class="muted small">Runs on this PC · ${esc(App.state.meta.ai.model)}</span>`) + `
+    const ai = App.state.meta.ai.state, demo = App.state.meta.demo;
+    const examples = demo ? demo.questions : ["How much did I spend on food last month?", "Compare my spending this year with last year",
+                                             "Top 10 payees this financial year", "Savings rate by month this year", "How much did I pay Swiggy vs Zomato?"];
+    main.innerHTML = head("Ask", `<span class="muted small">${demo ? "Recorded replies of" : "Runs on this PC ·"} ${esc(App.state.meta.ai.model)}</span>`) + `
       ${["broken", "missing", "no-model", "disabled"].includes(ai) ? `<div class="banner warn">The local AI isn't available (${esc($("#ai-label").textContent)}). See Settings.</div>` : ""}
       <div class="chat" id="chat"></div>
       <div class="suggest">${examples.map(q => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
@@ -793,15 +793,16 @@
         : `<div class="msg bot">${m.pending ? `<span class="typing"><i></i><i></i><i></i></span> <span class="muted">${esc(m.text)}</span>`
           : m.error ? `<span class="bad">${esc(m.error)}</span>`
           : `<div class="answer">${esc(m.text)}</div>${m.rows && m.rows.length ? answerTable(m.columns, m.rows) : ""}
-              <div class="how">${m.mode === "sql" ? '<span class="badge warn">free-form query</span> check the SQL: ' + esc(m.sql) : "Understood as: " + esc(m.understood || "")}</div>`}</div>`).join("")
-        : `<div class="empty small-empty"><p>Ask in plain English. Numbers always come from your data; the AI only works out what you mean.</p></div>`;
+              <div class="how">${m.mode === "sql" ? '<span class="badge warn">free-form query</span> check the SQL: ' + esc(m.sql) : m.understood ? "Understood as: " + esc(m.understood) : ""}</div>`}</div>`).join("")
+        : `<div class="empty small-empty"><p>Ask in plain English. Numbers always come from your data; the AI only works out what you mean.</p>
+            ${demo ? `<p class="muted">There is no AI model on this demo's server, so it replays what the model replied to the questions below.</p>` : ""}</div>`;
       window.scrollTo(0, document.body.scrollHeight);
     };
     paintChat = paint;
     const ask = async q => {
       if (!q) return;
       chat.push({ role: "user", text: q });
-      const pending = { role: "bot", pending: true, text: App.state.meta.ai.state === "ready" ? "Thinking…" : "Waking the local AI (up to a minute the first time)…" };
+      const pending = { role: "bot", pending: true, text: ["ready", "recorded"].includes(App.state.meta.ai.state) ? "Thinking…" : "Waking the local AI (up to a minute the first time)…" };
       chat.push(pending); paintChat();
       try { Object.assign(pending, await api("/api/ask", { body: { question: q } }), { pending: false }); }
       catch (e) { Object.assign(pending, { pending: false, error: e.message }); }
@@ -815,6 +816,13 @@
 
   // ================================================================ import
   V.import = async function (main) {
+    if (App.state.meta.demo) {
+      main.innerHTML = head("Import statements") + `<div class="empty"><h2>This demo doesn't take files</h2>
+        <p>Your statements belong on your own computer. There you drop them here, and fintrack checks every row against
+          the running balance. Nothing is uploaded anywhere.</p>
+        <p><a class="btn primary" href="${esc(App.state.meta.demo.source)}" target="_blank" rel="noopener">Get fintrack</a></p></div>`;
+      return;
+    }
     main.innerHTML = head("Import statements") + `
       <label class="drop" id="drop" tabindex="0">
         <input type="file" id="files" multiple accept=".pdf,.csv,.xls,.xlsx,.txt,.htm,.html" hidden>
@@ -893,13 +901,14 @@
   V.reports = async function (main, params) {
     if (!has()) return noData(main);
     let spec = params.period || App.state.period || App.state.meta.default_period;
-    main.innerHTML = head("Reports") + `
+    main.innerHTML = head("Reports") + (App.state.meta.demo ? `
+      <p class="card-sub">These PDFs are ready to open. On your own computer you can create one for any period.</p>` : `
       <section class="card"><h2>Create a PDF</h2>
         <p class="card-sub">The same design as the Overview, laid out to read on a phone (or printed on A4). Any period, including custom ranges.</p>
         <div class="row-btns">${App.rangeButton(spec, s => App.go("reports", { period: s }))}
           <div class="seg" role="group" aria-label="Layout"><button data-layout="phone">Phone</button><button data-layout="a4">A4</button></div>
           <button class="btn primary" id="rp-go">Create PDF</button></div>
-        <div id="rp-out"></div></section>
+        <div id="rp-out"></div></section>`) + `
       <section class="card"><h2>Saved reports</h2><div id="rp-list"></div></section>`;
     let layout = App.store.get("layout", "phone");
     $$("[data-layout]", main).forEach(b => {
@@ -910,8 +919,9 @@
       const r = await api("/api/reports");
       $("#rp-list").innerHTML = r.files.length ? `<ul class="files">${r.files.map(f => `<li><a href="${f.url}" target="_blank" rel="noopener">${esc(f.name)}</a>
         <span class="muted small">${Math.round(f.size / 1024)} KB · ${new Date(f.modified * 1000).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span></li>`).join("")}</ul>
-        <p class="muted small">Saved in ${esc(r.folder)}</p>` : `<p class="muted">No reports yet.</p>`;
+        ${r.folder ? `<p class="muted small">Saved in ${esc(r.folder)}</p>` : ""}` : `<p class="muted">No reports yet.</p>`;
     };
+    if (App.state.meta.demo) return list();
     $("#rp-go").onclick = async () => {
       const btn = $("#rp-go");
       btn.disabled = true; btn.textContent = "Creating…";
@@ -940,14 +950,14 @@
         <div class="budget-grid">${budgetCats.map(c => `<label><span>${esc(c.icon)} ${esc(c.name)}</span><input type="number" min="0" step="500" data-b="${esc(c.name)}" value="${s.budgets[c.name] ? Math.round(s.budgets[c.name]) : ""}" placeholder="–"></label>`).join("")}</div>
         <div class="row-btns"><button class="btn primary" id="st-save-b">Save budgets</button></div></section>
       <section class="card"><h2>Categories, payees & tags</h2><div class="row-btns"><button class="btn" data-g="categories">Categories</button><button class="btn" data-g="payees">Payees</button><button class="btn" data-g="tags">Tags</button></div></section>
-      <section class="card"><h2>Local AI</h2><p>${esc($("#ai-label").textContent)} · model <code>${esc(ai.model)}</code></p>
+      ${App.state.meta.demo ? "" : `<section class="card"><h2>Local AI</h2><p>${esc($("#ai-label").textContent)} · model <code>${esc(ai.model)}</code></p>
         <p class="card-sub">Runs entirely on this PC through Ollama. It labels new payees (once each) and powers Ask.</p>
         <div class="row-btns"><button class="btn" id="st-ai">Label unknown payees now</button><button class="btn" id="st-ai-retry">Re-ask about AI-labelled payees</button></div>
-        <div id="ai-progress"></div></section>
+        <div id="ai-progress"></div></section>`}
       <section class="card"><h2>Keyboard</h2><p class="card-sub">Press <kbd>Ctrl</kbd> + <kbd>K</kbd> anywhere to search everything, <kbd>?</kbd> for all shortcuts.</p></section>
-      <section class="card"><h2>Your data</h2><p class="small">Data: <code>${esc(s.data_dir)}</code><br>Reports: <code>${esc(s.reports_dir)}</code></p>
+      ${App.state.meta.demo ? "" : `<section class="card"><h2>Your data</h2><p class="small">Data: <code>${esc(s.data_dir)}</code><br>Reports: <code>${esc(s.reports_dir)}</code></p>
         <p class="card-sub">Everything stays on this PC. Back up the data and statements folders now and then.
-          To open this app on your phone over home Wi-Fi, start it with <code>fin ui --phone</code>.</p></section>`;
+          To open this app on your phone over home Wi-Fi, start it with <code>fin ui --phone</code>.</p></section>`}`;
     $("#st-save-names").onclick = async () => {
       const names = $("#st-names").value.split(",").map(x => x.trim()).filter(Boolean);
       try { await api("/api/settings", { body: { self_names: names } }); toast("Saved. Transfers re-categorised.", "ok"); App.refreshMeta(); }
@@ -959,6 +969,7 @@
       try { await api("/api/settings", { body: { budgets } }); toast("Budgets saved", "ok"); } catch (e) { toast(e.message, "err"); }
     };
     $$("[data-g]", main).forEach(b => b.onclick = () => App.go(b.dataset.g));
+    if (App.state.meta.demo) return;
     $("#st-ai").onclick = () => aiLabel(false);
     $("#st-ai-retry").onclick = () => aiLabel(true);
   };

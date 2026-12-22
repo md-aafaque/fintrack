@@ -71,6 +71,9 @@ class App:
         self._asker = None
         self._ask_lock = threading.Lock()
 
+    def today(self) -> date:
+        return date.today()
+
     # ------------------------------------------------------------- data
     def load(self):
         """Ledger + enriched frame + categories, cached until the CSV files change."""
@@ -93,7 +96,7 @@ class App:
         if q.get("start") or q.get("end"):
             return parse_date(q.get("start")), parse_date(q.get("end"))
         if q.get("period"):
-            p = an.parse_period(q["period"], date.today(), self.cfg.report.fy_start_month)
+            p = an.parse_period(q["period"], self.today(), self.cfg.report.fy_start_month)
             return p.start, p.end
         return None, None
 
@@ -106,7 +109,7 @@ class App:
 
     def period(self, spec: str | None, edf: pd.DataFrame) -> an.Period:
         if spec:
-            return an.parse_period(spec, date.today(), self.cfg.report.fy_start_month)
+            return an.parse_period(spec, self.today(), self.cfg.report.fy_start_month)
         last = date.fromisoformat(edf["date"].max())
         return an.month_period(last.year, last.month)
 
@@ -158,7 +161,7 @@ class App:
         if edf is None:
             raise ApiError("No transactions yet. Import a statement first.", 404)
         p = self.period(q.get("period"), edf)
-        return dashboard.overview(self.cfg, edf, cats, p, load_imports(self.cfg), date.today())
+        return dashboard.overview(self.cfg, edf, cats, p, load_imports(self.cfg), self.today())
 
     def transactions(self, q) -> dict:
         from . import explore
@@ -235,7 +238,7 @@ class App:
         if edf is None:
             raise ApiError("Import a statement first.")
         month = q.get("month") or edf["date"].max()[:7]
-        p = an.parse_period(month, date.today())
+        p = an.parse_period(month, self.today())
         out = explore.calendar_days(edf, p.start, p.end)
         out.update(month=f"{p.start:%Y-%m}", label=p.label, data_start=edf["date"].min())
         return out
@@ -465,7 +468,7 @@ class App:
         return self.job
 
     def ask(self, body: dict) -> dict:
-        from .ask import Asker, display_frame
+        from .ask import Asker
 
         question = (body.get("question") or "").strip()
         if not question:
@@ -476,7 +479,7 @@ class App:
         # One conversation (for follow-ups) and one query database, shared by every request thread, so
         # questions are answered one at a time. The local model couldn't run two at once anyway.
         with self._ask_lock:
-            old, today = self._asker, date.today()
+            old, today = self._asker, self.today()
             # load() hands back a new frame whenever transactions or categories change
             if old is None or old.edf is not edf or old.today != today:
                 client = Ollama(self.cfg.llm)
@@ -485,7 +488,12 @@ class App:
                                     history=old.history if old else [])
                 if old is not None:
                     old.conn.close()
-            ans = self._asker.ask(question)
+            return self.answer_json(self._asker.ask(question))
+
+    @staticmethod
+    def answer_json(ans) -> dict:
+        from .ask import display_frame
+
         table = display_frame(ans.result).head(50) if not ans.result.empty else pd.DataFrame()
         return {
             "text": ans.text, "mode": ans.mode, "sql": ans.sql,
@@ -503,7 +511,7 @@ class App:
             raise ApiError("Import a statement first.")
         p = self.period(body.get("period"), edf)
         layout = body.get("layout") if body.get("layout") in ("phone", "a4") else self.cfg.report.layout
-        path = make_pdf(self.cfg, edf, cats, p, load_imports(self.cfg), date.today(), layout=layout)
+        path = make_pdf(self.cfg, edf, cats, p, load_imports(self.cfg), self.today(), layout=layout)
         return {"name": path.name, "url": "/reports/" + quote(path.name)}
 
     def reports(self, _q) -> dict:
@@ -878,6 +886,8 @@ def make_handler(app: App, allowed_hosts: set[str]):
                 return self._json({"error": str(exc)}, exc.status)
             except (ValueError, LLMError, PrintError) as exc:
                 return self._json({"error": str(exc)}, 400)
+            except ConnectionError:
+                pass  # you opened another page before this reply was complete
             except Exception as exc:  # noqa: BLE001
                 traceback.print_exc()
                 return self._json({"error": f"Unexpected error: {exc}"}, 500)

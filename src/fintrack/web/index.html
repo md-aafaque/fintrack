@@ -11,6 +11,7 @@
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
+  <div id="demo-bar" class="demo-bar" hidden></div>
   <div class="shell">
     <aside class="side">
       <div class="brand"><span class="logo">₹</span><span>fintrack</span></div>
@@ -53,7 +54,7 @@
   </aside>
   <datalist id="tag-options"></datalist>
   <dialog id="dialog"></dialog>
-  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="toasts" class="toasts" popover="manual" aria-live="polite"></div>
   <script src="/static/charts.js"></script>
   <script src="/static/overview.js"></script>
   <script src="/static/core.js"></script>
