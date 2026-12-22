@@ -46,7 +46,12 @@
       };
       t.appendChild(b);
     }
-    $("#toasts").appendChild(t);
+    const box = $("#toasts");
+    box.appendChild(t);
+    if (box.showPopover) {  // brings it to the front, where an open dialog would cover it otherwise
+      if (box.matches(":popover-open")) box.hidePopover();
+      box.showPopover();
+    }
     const life = opts.undo ? 8000 : 3200;
     setTimeout(() => t.classList.add("out"), life);
     setTimeout(() => t.remove(), life + 500);
