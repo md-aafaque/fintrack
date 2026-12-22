@@ -77,5 +77,35 @@ def coverage(df: pd.DataFrame, imports: pd.DataFrame) -> dict[str, list[tuple[da
     return {acct: merge_intervals(iv) for acct, iv in spans.items()}
 
 
-def holes(intervals: list[tuple[date, date]]) -> list[tuple[date, date]]:
-    return [(a[1] + timedelta(days=1), b[0] - timedelta(days=1)) for a, b in zip(intervals, intervals[1:])]
+def _paise(text: str) -> int | None:
+    return round(float(text) * 100) if text else None
+
+
+def missing_statements(df: pd.DataFrame, imports: pd.DataFrame) -> list[tuple[str, date, date]]:
+    """Days between two statements that no file covers: (account, first day, last day). Not if the later statement starts
+    with the balance that the earlier one ended with, because then there was no transaction on those days: some files
+    don't print their period, only their transactions."""
+    found = []
+    for acct, spans in coverage(df, imports).items():
+        rows = imports[imports["account"] == acct]
+        for (_, end), (start, _) in zip(spans, spans[1:]):
+            before = [_paise(x) for x in rows.loc[rows["period_end"] == end.isoformat(), "closing_balance"]]
+            after = [_paise(x) for x in rows.loc[rows["period_start"] == start.isoformat(), "opening_balance"]]
+            pairs = [(a, b) for a in before for b in after if a is not None and b is not None]
+            if not any(a == b for a, b in pairs):
+                found.append((acct, end + timedelta(days=1), start - timedelta(days=1)))
+    return found
+
+
+def unchecked(imports: pd.DataFrame) -> list[str]:
+    """Accounts with a statement that had nothing to check its amounts against, or was imported although they are wrong.
+    A checked file for the same days makes up for it."""
+    out = []
+    for acct, rows in imports.groupby("account", sort=True):
+        days = {kind: [(s, e) for r in g.itertuples(index=False)
+                       if (s := parse_date(r.period_start)) and (e := parse_date(r.period_end))]
+                for kind, g in rows.groupby("verified")}
+        checked = merge_intervals(days.get("yes", []))
+        if any(not any(a <= start and end <= b for a, b in checked) for start, end in days.get("no", [])):
+            out.append(acct)
+    return out
