@@ -7,7 +7,10 @@ resolves "last month" / "FY2025-26" into dates, builds the SQL, runs like-for-li
 writes the answer sentence from the real numbers. evals/ measures how well this works.
 
 Questions the form cannot express fall back to model-written SQL, clearly labelled, with the SQL
-shown. Everything runs on a read-only in-memory SQLite copy (an authorizer blocks all but SELECT).
+shown. A small model rarely admits that a question doesn't fit and fills in the closest form instead,
+so code checks that too: amount limits, single payments, dates, exclusions, or any number in the
+question that the form doesn't account for. Everything runs on a read-only in-memory SQLite copy (an
+authorizer blocks all but SELECT).
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ import json
 import re
 import sqlite3
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, timedelta
 
 import pandas as pd
@@ -119,17 +122,19 @@ METRICS = {  # key: (SQL expression, label, value kind)
     "count": ("COUNT(*)", "Transactions", "count"),
     "average_payment": ("AVG(CASE WHEN debit > 0 THEN debit END)", "Average payment", "money"),
 }
+COMPARE = ["previous_period", "same_period_last_year"]
 GROUPS = {"category": "category", "payee": "counterparty", "month": "month", "year": "year", "weekday": "weekday"}
 _WEEKDAY_ORDER = ("CASE weekday WHEN 'Mon' THEN 1 WHEN 'Tue' THEN 2 WHEN 'Wed' THEN 3 WHEN 'Thu' THEN 4 "
                   "WHEN 'Fri' THEN 5 WHEN 'Sat' THEN 6 ELSE 7 END")
 PERIOD_WORDS = ["this-month", "last-month", "this-quarter", "last-quarter", "this-year", "last-year", "ytd",
-                "this-fy", "last-fy", "last-3-months", "last-6-months", "last-12-months", "all"]
+                "this-fy", "last-fy", "last-week", "last-7-days", "last-3-months", "last-12-months", "all"]
 
 
 @dataclass
 class QuerySpec:
     metric: str = "spend"
-    period: str = "all"
+    also: str = "none"  # a second metric, for "what were my income and spending"
+    period: str = "all"  # or two, to compare: "2026-03,2026-07"
     compare: str = "none"
     group_by: str = "none"
     categories: list[str] = field(default_factory=list)
@@ -141,21 +146,32 @@ class QuerySpec:
         q = cls()
         metric = str(data.get("metric", "spend"))
         q.metric = metric if metric in METRICS or metric in ("balance", "other") else "other"
+        q.also = data.get("also") if data.get("also") in METRICS and data.get("also") != metric else "none"
         q.period = str(data.get("period") or "all")
-        q.compare = data.get("compare") if data.get("compare") in ("previous_period", "same_period_last_year") else "none"
+        q.compare = data.get("compare") if data.get("compare") in COMPARE and "," not in q.period else "none"
         q.group_by = data.get("group_by") if data.get("group_by") in GROUPS else "none"
         q.categories = [c for c in data.get("categories") or [] if c in cats]
-        q.payees = [p for p in (re.sub(r"[^A-Z0-9 &.'-]", "", str(p).upper()).strip()
-                                for p in data.get("payees") or []) if len(p) >= 2]
+        for payee in data.get("payees") or []:
+            payee = re.sub(r"[^A-Z0-9 &.'-]", "", str(payee).upper()).strip()
+            category = _category_named(payee, cats)
+            if category:  # "top 3 subscriptions" sometimes puts SUBSCRIPTIONS under payees
+                q.categories += [category] if category not in q.categories else []
+            elif len(payee) >= 2:
+                q.payees.append(payee)
         try:
             q.top = max(0, min(100, int(data.get("top") or 0)))
         except (TypeError, ValueError):
             q.top = 0
+        if q.group_by == "none" and q.compare == "none" and "," not in q.period:
+            # "food and groceries": show each one (the sentence adds the total), not only their sum
+            q.group_by = "payee" if len(q.payees) > 1 else "category" if len(q.categories) > 1 else "none"
         return q
 
     def describe(self) -> str:
-        period = self.period.replace("-", " ") if re.match(r"[a-z]", self.period) else self.period
-        bits = [METRICS.get(self.metric, ("", self.metric, ""))[1] or self.metric, period]
+        periods = [p.strip() for p in self.period.split(",")]
+        period = " vs ".join(p.replace("-", " ") if re.match(r"[a-z]", p) else p for p in periods)
+        names = [METRICS.get(m, ("", m, ""))[1] or m for m in (self.metric, self.also) if m != "none"]
+        bits = [" and ".join(names), period]
         if self.categories:
             bits.append(", ".join(self.categories))
         if self.payees:
@@ -169,6 +185,14 @@ class QuerySpec:
         return " · ".join(bits)
 
 
+def _category_named(text: str, cats: dict[str, Category]) -> str | None:
+    """The category that a word means: SUBSCRIPTION -> Subscriptions, FOOD -> Food & Dining."""
+    def key(s: str) -> str:
+        return re.sub(r"[^a-z]", "", s.lower()).removesuffix("s")
+
+    return next((name for name in cats if key(text) and key(text) in map(key, (name, *name.split("&")))), None)
+
+
 def _q(s: str) -> str:
     return "'" + s.replace("'", "''") + "'"
 
@@ -176,7 +200,7 @@ def _q(s: str) -> str:
 def _metric(q: QuerySpec) -> tuple[str, str, str]:
     if q.payees and q.metric == "spend":  # "how much did I pay X" - includes investments, EMIs...
         return "SUM(debit)", "Paid", "money"
-    return METRICS[q.metric]
+    return METRICS.get(q.metric, ("", "Balance", "money"))
 
 
 def build_sql(q: QuerySpec, start: date, end: date) -> str:
@@ -196,6 +220,8 @@ def build_sql(q: QuerySpec, start: date, end: date) -> str:
     if col is None:
         return f"SELECT {value} AS value FROM txns WHERE {cond}"
     order = {"month": "month", "year": "year", "weekday": _WEEKDAY_ORDER}.get(q.group_by, "value DESC")
+    if q.top:
+        order = "value DESC"
     sql = f"SELECT {col} AS {q.group_by}, {value} AS value FROM txns WHERE {cond} GROUP BY {col}"
     if q.group_by in ("category", "payee"):
         sql += " HAVING value <> 0"
@@ -206,6 +232,7 @@ def build_sql(q: QuerySpec, start: date, end: date) -> str:
 
 
 def resolve_period(text: str, today: date, data_min: date, data_max: date, fy_start: int = 4) -> an.Period:
+    """Raises ValueError for a period it can't read. Using all the data instead would look like an answer."""
     s = (text or "all").strip().lower().replace(" ", "-").replace("_", "-")
     if s in ("all", "all-time", "ever", "total", "overall", ""):
         p = an.custom_period(data_min, data_max)
@@ -219,11 +246,9 @@ def resolve_period(text: str, today: date, data_min: date, data_max: date, fy_st
             y, mo = y - 1, mo + 12
         p = an.custom_period(date(y, mo, 1), end)
         return an.Period(p.start, p.end, "custom", f"the last {n} months", f"last {n} months")
-    try:
-        return an.parse_period(s, today, fy_start)
-    except ValueError:
-        p = an.custom_period(data_min, data_max)
-        return an.Period(p.start, p.end, "custom", "all your data", "all data")
+    if re.fullmatch(r"(?:last|past)-\d+-(day|week)s?", s):
+        today = min(data_max, today)  # the last days that there is data for, like the months above
+    return an.parse_period(s, today, fy_start)
 
 
 _CURRENT_PERIODS = {"this-month", "this-quarter", "this-year", "ytd", "this-fy", "fytd"}
@@ -264,7 +289,7 @@ def _when(label: str) -> str:
     dash = " – "
     if label[:1].isdigit() and dash in label:
         return "from " + label.replace(dash, " to ")
-    return f"in {label}"
+    return f"on {label}" if re.match(r"\d{1,2} ", label) else f"in {label}"
 
 
 def _pretty_key(group: str, value) -> str:
@@ -294,10 +319,20 @@ class StructuredResult:
 
 def run_structured(conn: sqlite3.Connection, q: QuerySpec, today: date, data_min: date, data_max: date,
                    fy_start: int = 4) -> StructuredResult:
-    p = resolve_period(q.period, today, data_min, data_max, fy_start)
+    spec, _, versus = q.period.strip().lower().replace(" ", "-").partition(",")
+    p, other = resolve_period(spec, today, data_min, data_max, fy_start), None
+    if versus:
+        versus = versus.strip("-")
+        pair = [(p, spec), (resolve_period(versus, today, data_min, data_max, fy_start), versus)]
+        (other, _), (p, spec) = sorted(pair, key=lambda x: x[0].start)
+        if q.group_by in ("month", "year"):
+            q = replace(q, group_by="none")  # the two periods are the groups
+        for compare, base in zip(COMPARE, (p.prev(), p.last_year())):
+            if (base.start, base.end) == (other.start, other.end):  # then it is an ordinary like-for-like comparison
+                q, other = replace(q, compare=compare), None
+                break
     start, end = max(p.start, data_min), min(p.end, data_max)
     lead = ""
-    spec = q.period.strip().lower().replace(" ", "-")
     if start > end and spec in _CURRENT_PERIODS and p.start > data_max:
         # "this month" before this month's statement is imported: use the latest data instead
         latest = _latest_equivalent(spec, data_max, fy_start)
@@ -307,6 +342,15 @@ def run_structured(conn: sqlite3.Connection, q: QuerySpec, today: date, data_min
     if start > end:
         return StructuredResult(pd.DataFrame(), "", f"No data for {p.label}: your statements cover "
                                 f"{fmt_date(data_min)} to {fmt_date(data_max)}.")
+    figures = [replace(q, metric=m) for m in (q.metric, q.also) if m != "none"]
+    parts = [_figure(conn, f, p, other, start, end, data_min, data_max) for f in figures]
+    table = parts[0].table if len(parts) == 1 else _side_by_side(parts, [_metric(f) for f in figures])
+    return StructuredResult(table, ";\n".join(x.sql for x in parts), lead + " ".join(x.text for x in parts))
+
+
+def _figure(conn: sqlite3.Connection, q: QuerySpec, p: an.Period, other: an.Period | None, start: date, end: date,
+            data_min: date, data_max: date) -> StructuredResult:
+    """One metric over start..end of a period, compared with an earlier or another period if asked."""
     partial = (start, end) != (p.start, p.end) and p.label not in ("all your data",) and "last " not in p.label
     cur_label = (f"{fmt_date(start)} – {fmt_date(end)}" if partial else p.short)
 
@@ -325,7 +369,13 @@ def run_structured(conn: sqlite3.Connection, q: QuerySpec, today: date, data_min
     # both windows lie inside the data you have (e.g. Apr-Oct vs Apr-Oct if last year starts in April)
     window = None
     note = ""
-    if q.compare != "none" and q.group_by not in ("month", "year") and p.label != "all your data":
+    if other is not None:
+        ws, we = max(other.start, data_min), min(other.end, data_max)
+        if ws <= we:
+            window = (other, ws, we)
+        else:
+            note = f" There is no data for {other.label}."
+    elif q.compare != "none" and q.group_by not in ("month", "year") and p.label != "all your data":
         base = p.prev() if q.compare == "previous_period" or p.kind in ("year", "fy") else p.last_year()
         ws, we = an.matching_window(p, start, end, base)
         if ws < data_min <= we:
@@ -347,7 +397,8 @@ def run_structured(conn: sqlite3.Connection, q: QuerySpec, today: date, data_min
         sql2 = build_sql(q, ws, we)
         prev = run_sql(conn, sql2)
         sqls.append(sql2)
-        prev_label = base.short if not partial else f"{fmt_date(ws)} – {fmt_date(we)}"
+        whole = (ws, we) == (base.start, base.end) if other is not None else not partial
+        prev_label = base.short if whole else f"{fmt_date(ws)} – {fmt_date(we)}"
 
     group = q.group_by if q.group_by in GROUPS else None
     when = _when(cur_label)
@@ -355,17 +406,17 @@ def run_structured(conn: sqlite3.Connection, q: QuerySpec, today: date, data_min
         v = cur["value"].iat[0] if not cur.empty else None
         if prev is None:
             table = pd.DataFrame({label: [v]})
-            text = f"{lead}{what} {when}: {_fmt(v, kind)}.{note}"
+            text = f"{what} {when}: {_fmt(v, kind)}.{note}"
         else:
             pv = prev["value"].iat[0] if not prev.empty else None
             ch = an.change(v or 0, pv) if pv is not None else None
             table = pd.DataFrame({cur_label: [v], prev_label: [pv], "change_pct": [ch * 100 if ch is not None else None]})
-            text = f"{lead}{what}: {_fmt(v, kind)} {when}, compared with {_fmt(pv, kind)} {_when(prev_label)}"
+            text = f"{what}: {_fmt(v, kind)} {when}, compared with {_fmt(pv, kind)} {_when(prev_label)}"
             if ch is not None and abs(ch) >= 0.005:
                 text += f" ({'up' if ch > 0 else 'down'} {abs(ch) * 100:.0f}%)."
             else:
                 text += " (about the same)."
-        return StructuredResult(table, "\n".join(sqls), text)
+        return StructuredResult(table, ";\n".join(sqls), text)
 
     title = {"payee": "Payee", "category": "Category", "month": "Month", "year": "Year", "weekday": "Day"}[group]
     cur[group] = [_pretty_key(group, v) for v in cur[group]]
@@ -384,7 +435,7 @@ def run_structured(conn: sqlite3.Connection, q: QuerySpec, today: date, data_min
         table = table.reset_index(drop=True)
         tot_c, tot_p = table[cur_label].sum(), table[prev_label].sum()
         diff = table[cur_label] - table[prev_label]
-        text = f"{lead}{what} by {group}, {cur_label} vs {prev_label}"
+        text = f"{what} by {group}, {cur_label} vs {prev_label}"
         if kind != "pct":
             ch = an.change(tot_c, tot_p)
             text += f": {_fmt(tot_c, kind)} vs {_fmt(tot_p, kind)}" + (f" ({ch * 100:+.0f}%)" if ch is not None else "")
@@ -394,23 +445,117 @@ def run_structured(conn: sqlite3.Connection, q: QuerySpec, today: date, data_min
         if len(table) > 1 and diff.min() < 0:
             i = diff.idxmin()
             text += f"; biggest decrease: {table.at[i, title]} ({_fmt(diff[i], kind)})"
-        return StructuredResult(table, "\n".join(sqls), text + ".")
+        return StructuredResult(table, ";\n".join(sqls), text + ".")
 
     col = label
     if cur.empty:
-        return StructuredResult(cur, sql, f"{lead}No matching transactions {when}.{note}")
-    if group in ("month", "year", "weekday"):
+        return StructuredResult(cur, sql, f"No matching transactions {when}.{note}")
+    adds_up = q.metric not in ("average_payment", "savings_rate")
+    if group in ("month", "year", "weekday") and not q.top:
         hi, lo = cur[col].idxmax(), cur[col].idxmin()
-        text = (f"{lead}{what} by {group} {when}: highest {cur.at[hi, title]} ({_fmt(cur.at[hi, col], kind)}), "
+        text = (f"{what} by {group} {when}: highest {cur.at[hi, title]} ({_fmt(cur.at[hi, col], kind)}), "
                 f"lowest {cur.at[lo, title]} ({_fmt(cur.at[lo, col], kind)})")
         if kind == "money":
             text += f", average {_fmt(cur[col].mean(), kind)}"
     else:
         top = ", ".join(f"{r[title]} ({_fmt(r[col], kind)})" for _, r in cur.head(3).iterrows())
-        text = f"{lead}{what} by {group} {when}: " + top
-        if kind == "money" and len(cur) > 3 and not q.top:
+        text = f"{what} by {group} {when}: " + top
+        if adds_up and len(cur) > 3 and not q.top:
             text += f"; {len(cur)} in all, totalling {_fmt(cur[col].sum(), kind)}"
+        elif adds_up and len(cur) > 1 and not q.top:
+            text += f", {_fmt(cur[col].sum(), kind)} in total"
     return StructuredResult(cur, sql, text + "." + note)
+
+
+def _side_by_side(parts: list[StructuredResult], metrics: list[tuple[str, str, str]]) -> pd.DataFrame:
+    """One table for two figures: Income | Spending, or Month | Income | Spending."""
+    a, b = (x.table for x in parts)
+    if a.empty or b.empty:
+        return b if a.empty else a
+    shared, key = set(a.columns) & set(b.columns), a.columns[0]
+    if not shared:
+        return pd.concat([a, b], axis=1)
+    if shared == {key} and key == b.columns[0]:
+        order = list(dict.fromkeys([*a[key], *b[key]]))
+        return a.set_index(key).join(b.set_index(key), how="outer").reindex(order).reset_index()
+    rows = []  # two comparisons have the same columns, so they go one above the other
+    for table, (_, label, kind) in zip((a, b), metrics):
+        amounts = [c for c in table.select_dtypes("number") if c != "change_pct"]
+        shown = table.assign(**{c: [_fmt(v, kind) for v in table[c]] for c in amounts})
+        shown.insert(0, "Figure", label)
+        rows.append(shown)
+    return pd.concat(rows, ignore_index=True)
+
+
+# --------------------------------------------------------------------------- does the form fit the question?
+
+# What a question can ask for that the form has no field for
+_NO_FIELD = re.compile(r"""(?ix)
+    # an amount limit: over 400, more than Rs 1,000
+    \b (over|above|below|under|than|least|exceeding) \s (₹|rs\.?\s?|inr\s)? (?!20\d\d\b) \d
+    # one payment, not a total: my largest payment, my last Swiggy order
+    | \b (largest|biggest|highest|smallest|lowest|costliest|most\sexpensive|first|last|latest|recent)
+      \s (?!month|quarter|year|fy|financial) (\S+\s)? (payment|transaction|purchase|order|bill|time)s? \b
+    # certain days, or a list by day or week (the day of the week is fine: that is group_by "weekday")
+    | \b weekends? \b | \b (mon|tues|wednes|thurs|fri|satur|sun)days? \b | \b when \s (did|was|were|have) \b
+    | \b (daily|weekly) \b | \b (per|a|each|every|which|what) \s (day|week)s? \b (?!\sof) | (?<!to.) \b dates? \b
+    # leaving something out
+    | \b (excluding|except|other\sthan|apart\sfrom|not\s(counting|including)) \b
+    # counting something other than transactions
+    | \b how \s many \s (\w+\s)? (merchants|payees|people|places|shops|stores|categories|days|months) \b
+""")
+_TIME_WORDS = re.compile(r"(?i)\b(20\d\d|fy|q[1-4]|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|this|last|past|"
+                         r"previous|current|recent|latest|today|yesterday|now|since|ago|so far|till|until|to date|ytd)")
+_LAST_WORDS = re.compile(r"(?i)\b(last|past|previous|recent|latest|since|ago)")
+
+
+def without_invented_period(q: QuerySpec, said: str) -> QuerySpec:
+    """Small models like to add "this year", or read "which 3 months" as the last 3. If the question mentions no
+    time, the answer is about all of it."""
+    last_n = re.fullmatch(r"last-\d+-(day|week|month)s?", q.period)
+    if (q.period in PERIOD_WORDS or last_n) and not (_LAST_WORDS if last_n else _TIME_WORDS).search(said):
+        return replace(q, period="all")
+    return q
+
+
+def with_named_categories(q: QuerySpec, question: str, cats: dict[str, Category]) -> QuerySpec:
+    """Adds the categories that a question names and the model left out ("top 3 subscriptions"). Without them the
+    answer would be about all spending."""
+    about_spending = q.metric in ("spend", "money_out", "count", "average_payment") and q.also == "none"
+    if q.categories or q.payees or not about_spending:
+        return q
+    named = dict.fromkeys(_category_named(word, cats) for word in re.findall(r"[A-Za-z]+", question))
+    return replace(q, categories=[c for c in named if c and cats[c].kind == "expense"])
+
+
+def left_out(question: str, q: QuerySpec, today: date, data_min: date, data_max: date, fy_start: int = 4) -> bool:
+    """Does the question ask for something that the filled-in form doesn't answer? Raises ValueError if the form
+    has a period that code can't read."""
+    compared = q.compare != "none" or "," in q.period
+    if re.search(r"(?i)%|\bper ?cent|\b(share|proportion|fraction) of\b", question) and not compared and (
+            "savings_rate" not in (q.metric, q.also) or q.categories or q.payees):
+        return True
+    if re.search(r"(?i)\b(lowest|least|smallest|cheapest|fewest)\b", question) and (
+            q.top or q.group_by not in ("month", "year", "weekday")):
+        return True  # lists start with the highest
+
+    # every number must be accounted for: part of the period, a payee's name or "top"
+    known = {int(n) for n in re.findall(r"\d+", " ".join([q.period, *q.payees]))} | {q.top}
+    quarters = set()
+    financial = re.search(r"(?i)\bfy|financial|fiscal", question)
+    for text in q.period.split(","):
+        p = resolve_period(text.strip(), today, data_min, data_max, fy_start)
+        for x in [p, p.prev(), p.last_year()] if q.compare != "none" else [p]:
+            fy = x.start.year if x.start.month >= fy_start else x.start.year - 1
+            known |= {x.start.day, x.end.day, x.start.month, x.end.month}
+            known |= {n for y in (x.start.year, x.end.year, fy, fy + 1) for n in (y, y % 100)}
+            if x.kind == "quarter":
+                quarters.add(f"Q{(x.start.month - (fy_start if financial else 1)) % 12 // 3 + 1}")
+    quarter = re.compile(r"(?i)\bq[1-4]\b")
+    if {x.upper() for x in quarter.findall(question)} - quarters:
+        return True
+    numbers = [n.strip(",.").replace(",", "") for n in re.findall(r"\d[\d,.]*", quarter.sub(" ", question))]
+    return any(not n.isdigit() or int(n) not in known for n in numbers)
 
 
 # --------------------------------------------------------------------------- the model's part
@@ -421,9 +566,13 @@ Fields:
   "income" = money received (salary, interest...), "savings" = income minus spend, "savings_rate" = % of income
   saved, "invested" = SIPs / stocks / FDs, "money_out" / "money_in" = every payment out / in,
   "count" = number of transactions, "average_payment", "balance" = account balance,
-  "other" = only if none of these can answer the question.
-- period: {periods}; or a month like 2026-03, a quarter like 2026-Q1, a year like 2025, or an Indian
-  financial year like FY2025-26. Use "all" when the question mentions no time.
+  "other" = the question needs something this form has no field for: an amount limit (over 500), the
+  largest single payment, a percentage, particular dates or weekdays.
+- also: a second metric if the question asks for two figures (how much and how many), else "none".
+- period: {periods}; or a month like 2026-03, a quarter like 2026-Q1, a year like 2025, an Indian
+  financial year like FY2025-26 or a quarter of one like FY2025-26-Q1, or dates like
+  2026-01-05..2026-02-20. For two named periods to compare give both, like "2026-03,2026-07".
+  Use "all" when the question mentions no time.
 - compare: "previous_period", "same_period_last_year", or "none".
 - group_by: "category" (breakdowns, where money went), "payee" (who, which merchants, top payees, X vs Y),
   "month" (per month, monthly trend), "year", "weekday", or "none".
@@ -432,41 +581,70 @@ Fields:
 - top: the number asked for ("top 5" -> 5), else 0.
 Today is {today}."""
 
-_INTENT_EXAMPLES = [
+
+def _form(metric: str = "spend", period: str = "all", **fields) -> dict:
+    return {"metric": metric, "also": "none", "period": period, "compare": "none", "group_by": "none",
+            "categories": [], "payees": [], "top": 0, **fields}
+
+
+# Worked examples for both prompts: the question, the form it should become, and the same thing in SQL.
+_EXAMPLES: list[tuple[str, dict, str]] = [
     ("What did I spend on groceries in {example_month_label}?",
-     {"metric": "spend", "period": "{example_month}", "compare": "none", "group_by": "none",
-      "categories": ["Groceries"], "payees": [], "top": 0}),
+     _form(period="{example_month}", categories=["Groceries"]),
+     "SELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE category = 'Groceries' AND month = '{example_month}'"),
     ("Where did my money go in {prev_year}?",
-     {"metric": "spend", "period": "{prev_year}", "compare": "none", "group_by": "category", "categories": [],
-      "payees": [], "top": 0}),
+     _form(period="{prev_year}", group_by="category"),
+     "SELECT category, ROUND(SUM(spend)) AS total_spent FROM txns WHERE year = {prev_year} GROUP BY category "
+     "HAVING total_spent <> 0 ORDER BY total_spent DESC"),
     ("Compare this year's spending by category with last year",
-     {"metric": "spend", "period": "ytd", "compare": "same_period_last_year", "group_by": "category",
-      "categories": [], "payees": [], "top": 0}),
+     _form(period="ytd", compare="same_period_last_year", group_by="category"),
+     "SELECT category, ROUND(SUM(CASE WHEN year = {year} THEN spend ELSE 0 END)) AS this_year, "
+     "ROUND(SUM(CASE WHEN year = {prev_year} THEN spend ELSE 0 END)) AS last_year FROM txns GROUP BY category "
+     "ORDER BY this_year DESC"),
     ("Netflix versus Spotify in {prev_year}",
-     {"metric": "spend", "period": "{prev_year}", "compare": "none", "group_by": "payee", "categories": [],
-      "payees": ["NETFLIX", "SPOTIFY"], "top": 0}),
+     _form(period="{prev_year}", group_by="payee", payees=["NETFLIX", "SPOTIFY"]),
+     "SELECT counterparty, ROUND(SUM(debit)) AS total_paid FROM txns WHERE (counterparty LIKE '%NETFLIX%' "
+     "OR counterparty LIKE '%SPOTIFY%') AND year = {prev_year} GROUP BY counterparty ORDER BY total_paid DESC"),
     ("Savings rate per month this year",
-     {"metric": "savings_rate", "period": "this-year", "compare": "none", "group_by": "month", "categories": [],
-      "payees": [], "top": 0}),
+     _form("savings_rate", "this-year", group_by="month"),
+     "SELECT month, ROUND(100.0 * (SUM(income) - SUM(spend)) / SUM(income), 1) AS savings_rate FROM txns "
+     "WHERE year = {year} GROUP BY month ORDER BY month"),
     ("Top 10 merchants last quarter",
-     {"metric": "spend", "period": "last-quarter", "compare": "none", "group_by": "payee", "categories": [],
-      "payees": [], "top": 10}),
+     _form(period="last-quarter", group_by="payee", top=10),
+     "SELECT counterparty, ROUND(SUM(spend)) AS total_spent FROM txns WHERE quarter = '{last_quarter}' "
+     "GROUP BY counterparty ORDER BY total_spent DESC LIMIT 10"),
     ("Total salary received",
-     {"metric": "income", "period": "all", "compare": "none", "group_by": "none", "categories": ["Salary"],
-      "payees": [], "top": 0}),
+     _form("income", categories=["Salary"]),
+     "SELECT ROUND(SUM(income)) AS total_salary FROM txns WHERE category = 'Salary'"),
     ("Is my transport spending this month higher than last month?",
-     {"metric": "spend", "period": "this-month", "compare": "previous_period", "group_by": "none",
-      "categories": ["Transport"], "payees": [], "top": 0}),
+     _form(period="this-month", compare="previous_period", categories=["Transport"]),
+     "SELECT month, ROUND(SUM(spend)) AS total_spent FROM txns WHERE category = 'Transport' "
+     "AND month IN ('{last_month}', '{this_month}') GROUP BY month ORDER BY month"),
+    ("Fuel in Q2 {prev_year} versus Q1 {year}",
+     _form(period="{prev_year}-Q2,{year}-Q1", categories=["Fuel"]),
+     "SELECT quarter, ROUND(SUM(spend)) AS total_spent FROM txns WHERE category = 'Fuel' "
+     "AND quarter IN ('{prev_year}-Q2', '{year}-Q1') GROUP BY quarter ORDER BY quarter"),
+    ("What did I earn last quarter, and what was my savings rate?",
+     _form("income", "last-quarter", also="savings_rate"),
+     "SELECT ROUND(SUM(income)) AS income, ROUND(100.0 * (SUM(income) - SUM(spend)) / SUM(income), 1) AS savings_rate "
+     "FROM txns WHERE quarter = '{last_quarter}'"),
+    ("Which of my payments were above 20,000?",
+     _form("other"),
+     "SELECT date, counterparty, ROUND(debit) AS paid FROM txns WHERE debit > 20000 ORDER BY date"),
+    ("What percent of my payments this year were by card?",
+     _form("other", "this-year"),
+     "SELECT ROUND(100.0 * SUM(CASE WHEN channel = 'CARD' THEN 1 ELSE 0 END) / COUNT(*), 1) AS card_pct FROM txns "
+     "WHERE debit > 0 AND year = {year}"),
 ]
 
 _SQL_SYSTEM = """You write SQLite queries for a personal-finance database (amounts in Indian rupees).
 
 Table txns has one row per bank transaction:
   id TEXT, date TEXT 'YYYY-MM-DD', year INTEGER, month TEXT 'YYYY-MM', quarter TEXT 'YYYY-Qn',
-  fy TEXT Indian financial year April-March such as '{fy}', weekday TEXT 'Mon'..'Sun',
+  fy TEXT Indian financial year April-March (this one is '{fy}', the last one '{last_fy}'), weekday TEXT 'Mon'..'Sun',
   account TEXT, counterparty TEXT (payee or payer name in UPPER CASE), narration TEXT (raw bank text),
   channel TEXT (UPI, CARD, ATM, NEFT, IMPS, NACH, INTEREST, ...), category TEXT, kind TEXT,
-  debit REAL (money out, >= 0), credit REAL (money in, >= 0), amount REAL (credit - debit),
+  debit REAL (money out, >= 0; the size of a payment), credit REAL (money in, >= 0),
   spend REAL (spending; 0 unless kind = 'expense'), income REAL (0 unless kind = 'income'),
   invest REAL (money invested; 0 unless kind = 'investment'), balance REAL (balance after the transaction)
 
@@ -476,7 +654,8 @@ Categories: {cats}
 Rules:
 - Spending = SUM(spend). Income = SUM(income). Savings = SUM(income) - SUM(spend). Invested = SUM(invest).
 - Always put OR conditions in parentheses before adding AND: WHERE (a OR b) AND year = 2026.
-- A calendar month is month = 'YYYY-MM' and a year is year = YYYY.
+- A calendar month is month = 'YYYY-MM' and a year is year = YYYY. Q1 of a financial year is April to June.
+- Filter by time only if the question mentions a time.
 - Use ROUND() on money. Column aliases must be single words like total_spent (no spaces).
 - Today is {today}. Data covers {data_min} to {data_max}.
 Reply with ONE SQLite SELECT statement inside a ```sql code block and nothing else."""
@@ -486,6 +665,8 @@ Use ONLY the facts in the result table and copy numbers exactly as written there
 The user can already see the table: give the key takeaway in one or two sentences, mentioning at most
 two items. If the table is empty, say that no matching data was found."""
 
+_TIME_ONLY = {*an._MONTHS, *("and what how about same also now then but in for during the of a whole this last past "
+                             "previous current day week month quarter year financial fy all time so far").split()}
 _FOLLOW_UP = re.compile(r"(?i)^(and|what about|how about|same|also|now|vs\.?|versus|compared?|then|but|only|"
                         r"just|excluding|without)\b")
 
@@ -508,7 +689,7 @@ class Asker:
     cats: dict[str, Category]
     today: date
     fy_start: int = 4
-    history: list[tuple[str, str]] = field(default_factory=list)
+    history: list[tuple[str, str, str]] = field(default_factory=list)  # question, form ("" if none), SQL
 
     def __post_init__(self):
         self.conn = build_db(self.edf)
@@ -520,8 +701,13 @@ class Asker:
             "fy": fy_label(self.today, self.fy_start), "example_month": f"{ex:%Y-%m}",
             "example_month_label": f"{ex:%B %Y}", "data_min": self.edf["date"].min(),
             "data_max": self.edf["date"].max(), "cats": ", ".join(f'"{c}"' for c in self.cats),
-            "periods": ", ".join(PERIOD_WORDS),
+            "periods": ", ".join(PERIOD_WORDS), "this_month": f"{self.today:%Y-%m}",
+            "last_fy": fy_label(self.today.replace(year=self.today.year - 1, day=1), self.fy_start),
         }
+        last_month = an.parse_period("last-month", self.today).start
+        last_quarter = an.parse_period("last-quarter", self.today).start
+        self.ctx["last_month"] = f"{last_month:%Y-%m}"
+        self.ctx["last_quarter"] = f"{last_quarter.year}-Q{(last_quarter.month - 1) // 3 + 1}"
 
     def _fill(self, obj):
         if isinstance(obj, str):
@@ -533,28 +719,39 @@ class Asker:
         return obj
 
     def _is_follow_up(self, question: str) -> bool:
-        return bool(self.history) and (bool(_FOLLOW_UP.match(question.strip())) or len(question.split()) <= 4)
+        if not self.history:
+            return False
+        short = len(question.split()) <= 4 and self.history[-1][1]  # after a free-form answer, "Top 5 payees" is new
+        return bool(_FOLLOW_UP.match(question.strip()) or short)
+
+    def _same_but_for_the_time(self, question: str, q: QuerySpec) -> QuerySpec:
+        """"and in September?" is the last question about another month: the model tends to drop the rest of it."""
+        words = re.findall(r"\w+", question.lower())
+        if all(w in _TIME_ONLY or re.fullmatch(r"\d+|q[1-4]|fy\d+", w) for w in words):
+            return replace(QuerySpec(**json.loads(self.history[-1][1])), period=q.period)
+        return q
 
     def parse(self, question: str) -> QuerySpec:
         schema = {
             "type": "object",
             "properties": {
                 "metric": {"type": "string", "enum": list(METRICS) + ["balance", "other"]},
+                "also": {"type": "string", "enum": ["none", *METRICS]},
                 "period": {"type": "string"},
-                "compare": {"type": "string", "enum": ["none", "previous_period", "same_period_last_year"]},
+                "compare": {"type": "string", "enum": ["none", *COMPARE]},
                 "group_by": {"type": "string", "enum": ["none", *GROUPS]},
                 "categories": {"type": "array", "items": {"type": "string", "enum": list(self.cats)}},
                 "payees": {"type": "array", "items": {"type": "string"}},
                 "top": {"type": "integer"},
             },
-            "required": ["metric", "period", "compare", "group_by", "categories", "payees", "top"],
+            "required": ["metric", "also", "period", "compare", "group_by", "categories", "payees", "top"],
         }
         msgs = [{"role": "system", "content": _INTENT_SYSTEM.format(**self.ctx)}]
-        for q, spec in _INTENT_EXAMPLES:
+        for q, spec, _ in _EXAMPLES:
             msgs += [{"role": "user", "content": self._fill(q)},
                      {"role": "assistant", "content": json.dumps(self._fill(spec))}]
         if self._is_follow_up(question):
-            q, spec_json = self.history[-1]
+            q, spec_json, _ = self.history[-1]
             msgs += [{"role": "user", "content": q}, {"role": "assistant", "content": spec_json}]
         msgs.append({"role": "user", "content": question})
         text = self.client.chat(msgs, schema=schema, max_tokens=200)
@@ -565,16 +762,35 @@ class Asker:
         return QuerySpec.from_json(data, self.cats)
 
     def ask(self, question: str, phrase: bool = True) -> Answer:
-        spec = self.parse(question)
-        if spec.metric == "other":
+        follow_up = self._is_follow_up(question)
+        if _NO_FIELD.search(question) or (follow_up and not self.history[-1][1]):
             return self.ask_sql(question, phrase)
-        res = run_structured(self.conn, spec, self.today, self.data_min, self.data_max, self.fy_start)
-        self.history.append((question, json.dumps(asdict(spec))))
+        spec = with_named_categories(self.parse(question), question, self.cats)
+        if follow_up:
+            spec = self._same_but_for_the_time(question, spec)
+        spec = without_invented_period(spec, f"{self.history[-1][0]} {question}" if follow_up else question)
+        span = (self.today, self.data_min, self.data_max, self.fy_start)
+        try:
+            fits = spec.metric != "other" and not left_out(question, spec, *span)
+        except ValueError:  # a period that code can't read
+            fits = False
+        if not fits:
+            return self.ask_sql(question, phrase)
+        res = run_structured(self.conn, spec, *span)
+        self.history.append((question, json.dumps(asdict(spec)), res.sql))
         return Answer(question, res.sql, res.table, res.text, 1, "structured", spec)
 
     # ------------------------------------------------------------- free-form fallback
     def _sql_messages(self, question: str) -> list[dict]:
-        return [{"role": "system", "content": _SQL_SYSTEM.format(**self.ctx)}, {"role": "user", "content": question}]
+        msgs = [{"role": "system", "content": _SQL_SYSTEM.format(**self.ctx)}]
+        for q, _, sql in _EXAMPLES:
+            msgs += [{"role": "user", "content": self._fill(q)},
+                     {"role": "assistant", "content": f"```sql\n{self._fill(sql)}\n```"}]
+        if self._is_follow_up(question) and self.history[-1][2]:
+            q, _, sql = self.history[-1]
+            msgs += [{"role": "user", "content": q},
+                     {"role": "assistant", "content": f"```sql\n{sql.split(';')[0]}\n```"}]
+        return [*msgs, {"role": "user", "content": question}]
 
     def ask_sql(self, question: str, phrase: bool = True) -> Answer:
         msgs = self._sql_messages(question)
@@ -597,6 +813,7 @@ class Asker:
             msgs += [{"role": "assistant", "content": reply}, {"role": "user", "content": feedback}]
         if result is None:
             raise LLMError(f"Could not build a working query ({error}). Try rephrasing the question.")
+        self.history.append((question, "", sql))
         text = self.phrase(question, result) if phrase else ""
         return Answer(question, sql, result, text, attempt, "sql")
 

@@ -7,7 +7,8 @@ import pandas as pd
 import pytest
 
 from fintrack import analytics as an
-from fintrack.ask import Asker, QuerySpec, build_db, build_sql, display_frame, extract_sql, resolve_period, run_sql
+from fintrack.ask import (_EXAMPLES, Asker, QuerySpec, build_db, build_sql, display_frame, extract_sql, left_out,
+                          resolve_period, run_sql, run_structured, with_named_categories, without_invented_period)
 from fintrack.categorize import load_categories
 from fintrack.ledger import load_ledger
 
@@ -38,10 +39,22 @@ class ScriptedLLM:
 
 
 def spec(**kw):
-    base = {"metric": "spend", "period": "all", "compare": "none", "group_by": "none", "categories": [],
+    base = {"metric": "spend", "also": "none", "period": "all", "compare": "none", "group_by": "none", "categories": [],
             "payees": [], "top": 0}
     base.update(kw)
     return base
+
+
+def answer(edf, cats, question, **form):
+    """What fin ask says when the model fills in this form."""
+    return Asker(ScriptedLLM([spec(**form)]), edf, cats, TODAY).ask(question)
+
+
+def spent(edf, start, end, column="spend", **where):
+    rows = edf[(edf["date"] >= start) & (edf["date"] <= end)]
+    for name, value in where.items():
+        rows = rows[rows[name] == value]
+    return round(rows[column].sum())
 
 
 # --------------------------------------------------------------------------- database safety
@@ -129,6 +142,131 @@ def test_follow_up_reuses_the_previous_question(edf, cats):
     assert roles[-2] == "What did I spend at Amazon in November 2025?"
 
 
+@pytest.mark.parametrize("follow_up, period, same", [
+    ("and in September?", "2026-09", True), ("what about FY2025-26?", "FY2025-26", True),
+    ("Same for Q2 2026", "2026-Q2", True), ("and in total?", "all", False),
+    ("and on Uber in September?", "2026-09", False),
+])
+def test_follow_up_that_only_names_a_time_changes_only_the_time(edf, cats, follow_up, period, same):
+    # the second form is what the model gives for "and in September?": right month, groceries forgotten
+    llm = ScriptedLLM([spec(period="2026-10", categories=["Groceries"]), spec(period=period)])
+    asker = Asker(llm, edf, cats, TODAY)
+    asker.ask("How much did I spend on groceries in October 2026?")
+    now = asker.ask(follow_up).spec
+    assert now.period == period and now.categories == (["Groceries"] if same else [])
+
+
+def test_two_figures_in_one_question(edf, cats):
+    ans = answer(edf, cats, "What were my income and spending this month?",
+                 metric="income", also="spend", period="this-month")
+    assert ans.result.to_dict("records") == [{"Income": spent(edf, "2026-10-01", "2026-10-31", "income"),
+                                              "Spending": spent(edf, "2026-10-01", "2026-10-31")}]
+    assert ans.text.count("No statements for November 2026 yet") == 1  # said once, not once per figure
+    assert "Income in Oct 2026: " in ans.text and "Spending in Oct 2026: " in ans.text
+
+
+def test_two_figures_by_month_share_a_table(edf, cats):
+    ans = answer(edf, cats, "Uber per month in Q3 2026: how much, and how many rides?",
+                 also="count", period="2026-Q3", group_by="month", payees=["UBER"])
+    assert list(ans.result.columns) == ["Month", "Paid", "Transactions"] and len(ans.result) == 3
+
+
+def test_two_figures_compared_say_which_is_which(edf, cats):
+    ans = answer(edf, cats, "Savings rate and spending in October 2026 against September",
+                 metric="savings_rate", also="spend", period="2026-10", compare="previous_period")
+    shown = display_frame(ans.result)
+    assert list(shown["Figure"]) == ["Savings rate", "Spending"]
+    assert shown["Oct 2026"].iat[0].endswith("%") and shown["Oct 2026"].iat[1].startswith("\u20b9")
+
+
+def test_two_named_periods_are_compared_whichever_comes_first(edf, cats):
+    want = {"Dec 2025": spent(edf, "2025-12-01", "2025-12-31"), "May 2025": spent(edf, "2025-05-01", "2025-05-31")}
+    for period in ("2025-05,2025-12", "2025-12, 2025-05"):
+        ans = answer(edf, cats, "May 2025 or December 2025?", period=period, group_by="month")
+        assert {k: ans.result[k].iat[0] for k in want} == want, period
+        assert "in Dec 2025, compared with" in ans.text
+
+
+def test_two_periods_in_a_row_are_compared_like_for_like(edf, cats):
+    # the demo data starts in April 2025 and ends in October 2026, so only April to October is in both years
+    ans = answer(edf, cats, "Did I spend more in 2025 or 2026?", period="2025,2026")
+    assert "from 1 Apr 2026 to 31 Oct 2026, compared with" in ans.text and "from 1 Apr 2025 to 31 Oct 2025" in ans.text
+    assert ans.spec.describe() == "Spending \u00b7 2025 vs 2026"
+
+
+def test_finished_month_is_compared_with_every_day_of_the_one_before(edf, cats):
+    ans = answer(edf, cats, "September against August?", period="2026-09", compare="previous_period")
+    assert ans.result["Aug 2026"].iat[0] == spent(edf, "2026-08-01", "2026-08-31")
+
+
+def test_top_months_are_the_highest_not_the_first(edf, cats):
+    ans = answer(edf, cats, "Which 3 months had the highest spending?", group_by="month", top=3)
+    by_month = edf.groupby("month")["spend"].sum().round().nlargest(3)
+    assert list(ans.result["Spending"]) == list(by_month)
+    assert ans.result["Month"].iat[0] == date.fromisoformat(by_month.index[0] + "-01").strftime("%b %Y")
+
+
+def test_several_categories_are_listed_with_their_total(edf, cats):
+    ans = answer(edf, cats, "How much did I spend on food and groceries in October 2026?",
+                 period="2026-10", categories=["Food & Dining", "Groceries"])
+    each = {c: spent(edf, "2026-10-01", "2026-10-31", category=c) for c in ("Food & Dining", "Groceries")}
+    assert dict(ans.result.itertuples(index=False)) == each
+    assert f"\u20b9{sum(each.values()):,} in total" in ans.text
+
+
+def test_a_single_day(edf, cats):
+    ans = answer(edf, cats, "What did I spend on 3 October 2026?", period="2026-10-03")
+    assert ans.text.startswith("Spending on 3 Oct 2026: ")
+
+
+def test_category_named_as_a_payee(cats):
+    q = QuerySpec.from_json(spec(payees=["SUBSCRIPTION", "FOOD", "NETFLIX", "INCOME"]), cats)
+    assert q.categories == ["Subscriptions", "Food & Dining"] and q.payees == ["NETFLIX", "INCOME"]
+
+
+@pytest.mark.parametrize("question, period, kept", [
+    ("What is my average Uber fare?", "this-month", False),
+    ("Which 3 months had the highest spending?", "last-3-months", False),
+    ("Which 3 months had the highest spending?", "this-year", False),
+    ("How much did I spend over the past 3 months?", "last-3-months", True),
+    ("How much did I spend on food last month?", "last-month", True),
+    ("What did I spend in 2026?", "this-year", True),
+    ("Total spending", "2026-10", True),  # only relative periods get made up
+])
+def test_made_up_periods_are_dropped(question, period, kept):
+    assert without_invented_period(QuerySpec(period=period), question).period == (period if kept else "all")
+
+
+@pytest.mark.parametrize("question, form, categories", [
+    ("Top 3 subscriptions by total amount paid", {"group_by": "payee", "top": 3}, ["Subscriptions"]),
+    ("How often do I pay for food or fuel?", {"metric": "count"}, ["Food & Dining", "Fuel"]),
+    ("What did I spend at Netflix on subscriptions?", {"payees": ["NETFLIX"]}, []),  # the model had a reason
+    ("How much of my salary did I spend?", {}, []),  # nothing is spent "on" a kind of income
+    ("How much salary came in and how much did I spend?", {"metric": "income", "also": "spend"}, []),
+])
+def test_categories_named_in_the_question_are_not_dropped(cats, question, form, categories):
+    assert with_named_categories(QuerySpec(**form), question, cats).categories == categories
+
+
+def test_worked_examples_give_the_same_answer_both_ways(edf, cats):
+    """The prompts teach by example, so the form and the SQL in each example must be right, and agree."""
+    def amounts(table):
+        return sorted(table.drop(columns="change_pct", errors="ignore").select_dtypes("number").to_numpy().ravel())
+
+    asker = Asker(ScriptedLLM([]), edf, cats, TODAY)
+    for question, form, sql in _EXAMPLES:
+        question, form, sql = asker._fill(question), asker._fill(form), asker._fill(sql)
+        q, by_sql = QuerySpec.from_json(form, cats), run_sql(asker.conn, sql)
+        if q.metric == "other":
+            assert not by_sql.empty, question
+            continue
+        assert not left_out(question, q, TODAY, asker.data_min, asker.data_max), question
+        if "this month" in question or "this year's" in question:
+            continue  # like-for-like dates and "latest data" are what the form adds
+        by_form = run_structured(asker.conn, q, TODAY, asker.data_min, asker.data_max).table
+        assert amounts(by_form) == pytest.approx(amounts(by_sql)), question
+
+
 def test_spec_is_sanitised(cats):
     q = QuerySpec.from_json({"metric": "drop tables", "period": "2026", "compare": "maybe", "group_by": "colour",
                              "categories": ["Food & Dining", "Not real"], "payees": ["O'BRIEN; DROP", "x"],
@@ -142,8 +280,9 @@ def test_spec_is_sanitised(cats):
 
 @pytest.mark.parametrize("text, start, end", [
     ("last-3-months", date(2026, 8, 1), date(2026, 10, 31)),
+    ("last-7-days", date(2026, 10, 25), date(2026, 10, 31)),  # like months, counted back from the latest data
+    ("last-week", date(2026, 11, 9), date(2026, 11, 15)),
     ("all", date(2025, 4, 1), date(2026, 10, 31)),
-    ("gibberish", date(2025, 4, 1), date(2026, 10, 31)),
     ("FY2025-26", date(2025, 4, 1), date(2026, 3, 31)),
 ])
 def test_resolve_period(text, start, end):
@@ -151,7 +290,70 @@ def test_resolve_period(text, start, end):
     assert (p.start, p.end) == (start, end)
 
 
+def test_unknown_period_is_an_error_not_all_the_data():
+    with pytest.raises(ValueError):
+        resolve_period("gibberish", TODAY, date(2025, 4, 1), date(2026, 10, 31))
+
+
+# --------------------------------------------------------------------------- does the form fit the question?
+
+@pytest.mark.parametrize("question", [
+    "How many Zomato orders over \u20b9400 did I have in 2026?", "Payments of more than Rs 1,000 in October",
+    "What was my single largest payment in 2025?", "How much was my last Swiggy order?",
+    "On which date did I spend the most?", "How much do I spend on weekends?", "What do I spend on Fridays?",
+    "When did I last pay rent?", "How much do I spend per day?", "What did I spend each week in October?",
+    "How much did I spend in October excluding rent?", "How many different payees did I pay in October?",
+])
+def test_questions_the_form_has_no_field_for_go_straight_to_sql(edf, cats, question):
+    llm = ScriptedLLM(["```sql\nSELECT COUNT(*) AS n FROM txns\n```"])  # no form is asked for
+    assert Asker(llm, edf, cats, TODAY).ask(question, phrase=False).mode == "sql"
+
+
+@pytest.mark.parametrize("question, form", [
+    ("How much did I spend on food in October 2026?", {"period": "2026-10", "categories": ["Food & Dining"]}),
+    ("Did I spend more in 2026 than 2025?", {"period": "2026", "compare": "previous_period"}),
+    ("How much did I spend over the last 3 months?", {"period": "last-3-months"}),
+    ("Which day of the week do I spend the most?", {"group_by": "weekday"}),
+    ("How much were last month's payments to Uber?", {"period": "last-month", "payees": ["UBER"]}),
+    ("What is my spending for the year to date?", {"period": "ytd"}),
+    ("What percentage of my income did I save in 2026?", {"metric": "savings_rate", "period": "2026"}),
+    ("By what percent did rent go up from Q2 to Q3 2026?", {"period": "2026-Q3", "compare": "previous_period"}),
+    ("Which month had the lowest spending in 2026?", {"group_by": "month", "period": "2026"}),
+    ("What did I spend in Q1 of FY2026-27?", {"period": "FY2026-27-Q1"}),
+    ("What did I spend between 1 January and 15 March 2026?", {"period": "2026-01-01..2026-03-15"}),
+    ("Top 5 payees in FY 25-26", {"group_by": "payee", "top": 5, "period": "FY2025-26"}),
+    ("How much did I pay 7-Eleven?", {"payees": ["7-ELEVEN"]}),
+])
+def test_questions_the_form_answers_stay_with_the_form(edf, cats, question, form):
+    assert answer(edf, cats, question, **form).mode == "structured"
+
+
+@pytest.mark.parametrize("question, form", [
+    ("What percentage of my 2026 spending went on food?", {"period": "2026", "categories": ["Food & Dining"]}),
+    ("How many payments of 500 did I make in 2026?", {"metric": "count", "period": "2026"}),
+    ("How did Q3 2026 compare with Q2?", {"period": "2026-Q4", "compare": "previous_period"}),
+    ("How did Q3 2026 compare with Q2?", {"period": "2026-07,2026-06"}),  # months, not quarters
+    ("Which 3 categories did I spend the least on?", {"group_by": "category", "top": 3}),
+    ("What did I spend in the summer of 2026?", {"period": "2026-summer"}),
+])
+def test_a_form_that_leaves_something_out_is_not_used(edf, cats, question, form):
+    llm = ScriptedLLM([spec(**form), "```sql\nSELECT COUNT(*) AS n FROM txns\n```"])
+    assert Asker(llm, edf, cats, TODAY).ask(question, phrase=False).mode == "sql"
+
+
 # --------------------------------------------------------------------------- free-form fallback
+
+def test_follow_up_to_a_free_form_answer_keeps_its_query(edf, cats):
+    first = "SELECT COUNT(*) AS n FROM txns\nWHERE counterparty LIKE '%ZOMATO%' AND debit > 400 AND year = 2026"
+    llm = ScriptedLLM([f"```sql\n{first}\n```", f"```sql\n{first.replace('2026', '2025')}\n```",
+                       spec(group_by="payee", top=5)])
+    asker = Asker(llm, edf, cats, TODAY)
+    asker.ask("How many Zomato orders over 400 did I have in 2026?", phrase=False)
+    assert asker.ask("and in 2025?", phrase=False).mode == "sql"  # the form has no field for "over 400"
+    assert first in llm.messages[1][-2]["content"]
+    assert asker.ask("Top 5 payees").mode == "structured"  # short, but not a follow-up
+    assert "and in 2025?" not in [m["content"] for m in llm.messages[2]]
+
 
 @pytest.mark.parametrize("reply", [
     "```sql\nSELECT 1 AS x\n```", "Here you go:\n```\nSELECT 1 AS x;\n```\nThis returns one.",

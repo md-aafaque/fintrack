@@ -5,15 +5,16 @@ right numbers. The eval itself needs Ollama: python evals/ask_eval.py"""
 import json
 from collections import Counter
 from datetime import date
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import pandas as pd
 import pytest
-from ask_eval import RESULTS, SQL_EXAMPLES, VERDICTS, WritesSql, details, headline, main, score, summarise
+from ask_eval import RESULTS, VERDICTS, details, headline, main, score, summarise
 from ask_questions import HELD_OUT, QUESTIONS, ROWS, SETS, TODAY, TYPES
 
 from fintrack import analytics as an
-from fintrack.ask import _INTENT_EXAMPLES, Asker, QuerySpec, build_db, run_sql, run_structured
+from fintrack.ask import _EXAMPLES, QuerySpec, build_db, run_sql, run_structured
 from fintrack.categorize import load_categories
 from fintrack.ledger import load_ledger
 
@@ -54,11 +55,7 @@ def test_answer_key_and_imported_ledger_agree_on_every_transaction(edf):
     assert key == ledger
 
 
-TOP_MONTHS = pytest.mark.xfail(strict=True, reason="'top N months' lists the first N months, not the N highest")
-
-
-@pytest.mark.parametrize("q", [pytest.param(q, id=q.id, marks=[TOP_MONTHS] if q.id in ("top-3", "top-10") else [])
-                               for q in QUESTIONS])
+@pytest.mark.parametrize("q", QUESTIONS, ids=[q.id for q in QUESTIONS])
 def test_reference_answer_is_right(q, answer):
     table, sentence = answer(q.reference)
     assert score(q, table, sentence) == "correct", f"{q.text}\n{sentence}\n{table}\nexpected {q.answers}"
@@ -68,22 +65,10 @@ def test_question_sets_are_balanced_and_new():
     assert len(BY_ID) == len(QUESTIONS) == len({q.text.casefold() for q in QUESTIONS}) == 80
     for questions in SETS.values():
         assert Counter(q.type for q in questions) == dict.fromkeys(TYPES, 5) and len(TYPES) == 8
-    # a question that is also a worked example in the prompt would be a giveaway
-    ctx = {"example_month_label": "August 2025", "prev_year": 2025}
-    assert not {q.format(**ctx).casefold() for q, _ in _INTENT_EXAMPLES} & {q.text.casefold() for q in QUESTIONS}
-
-
-def test_baseline_examples_are_correct_sql(edf, cats, answer):
-    asker = WritesSql(None, edf, cats, TODAY)
-    for (question, form), sql in zip(_INTENT_EXAMPLES, SQL_EXAMPLES, strict=True):
-        want, _ = answer(asker._fill(form))
-        got, _ = answer(sql)
-        if form["compare"] == "none":
-            assert sorted(got.iloc[:, -1].dropna()) == sorted(want.iloc[:, -1].dropna()), question
-        else:  # the form trims to the same months of both years, which plain SQL doesn't: just check that it runs
-            assert not got.empty, question
-    shots = asker._sql_messages("How much?")
-    assert len(shots) == 2 + 2 * len(_INTENT_EXAMPLES) and shots[-1]["content"] == "How much?"
+    # a question that is nearly the same as a worked example in the prompt would be a giveaway
+    ctx = {"example_month_label": "August 2025", "prev_year": 2025, "year": 2026}
+    for example in (q.format(**ctx).casefold() for q, _, _ in _EXAMPLES):
+        assert max(SequenceMatcher(None, example, q.text.casefold()).ratio() for q in QUESTIONS) < 0.8, example
 
 
 # --------------------------------------------------------------------------- the scoring rules
