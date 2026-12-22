@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -28,8 +29,17 @@ def find_ollama() -> str | None:
     exe = shutil.which("ollama")
     if exe:
         return exe
-    candidate = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
+    if sys.platform == "darwin":  # the Mac app bundles the command and may not have linked it yet
+        candidate = Path("/Applications/Ollama.app/Contents/Resources/ollama")
+    else:
+        candidate = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"
     return str(candidate) if candidate.is_file() else None
+
+
+def install_hint() -> str:
+    how = {"win32": "winget install Ollama.Ollama", "darwin": "brew install ollama"}.get(
+        sys.platform, "curl -fsSL https://ollama.com/install.sh | sh")
+    return f"https://ollama.com/download or with:  {how}"
 
 
 def ollama_incomplete(exe: str | None) -> bool:
@@ -66,7 +76,7 @@ class Ollama:
             if "llama-server" in low or ("runner" in low and "not found" in low):
                 raise LLMUnavailable(
                     "Your Ollama installation is incomplete (its model runner is missing), so models cannot run. "
-                    "Reinstall it from https://ollama.com/download or with:  winget install Ollama.Ollama"
+                    f"Reinstall it from {install_hint()}"
                 ) from exc
             if "memory" in low:
                 raise LLMUnavailable(
@@ -92,8 +102,9 @@ class Ollama:
         if os.name == "nt":
             flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
         log = open(Path(tempfile.gettempdir()) / "fintrack-ollama.log", "ab")
+        # start_new_session (ignored on Windows) keeps Ctrl+C in this terminal from stopping the server
         subprocess.Popen([exe, "serve"], stdout=log, stderr=log, stdin=subprocess.DEVNULL,
-                         creationflags=flags, close_fds=True)
+                         creationflags=flags, close_fds=True, start_new_session=True)
         deadline = time.time() + wait_seconds
         while time.time() < deadline:
             if self.is_up():
@@ -118,11 +129,9 @@ class Ollama:
             if local and ollama_incomplete(find_ollama()):
                 raise LLMUnavailable(
                     "Your Ollama installation is incomplete (only ollama.exe, without its lib\\ollama runtime), so "
-                    "models cannot run. Reinstall it from https://ollama.com/download or with:  "
-                    "winget install Ollama.Ollama")
+                    f"models cannot run. Reinstall it from {install_hint()}")
             if not (self.cfg.auto_start and self.start_server()):
-                hint = "Start it with:  ollama serve" if find_ollama() else \
-                    "Install Ollama from https://ollama.com/download (or: winget install Ollama.Ollama)"
+                hint = "Start it with:  ollama serve" if find_ollama() else f"Install it from {install_hint()}"
                 raise LLMUnavailable(f"Ollama is not running. {hint}")
         if not self.has_model():
             raise LLMUnavailable(f"The model '{self.model}' is not downloaded yet. Run:  ollama pull {self.model}")
