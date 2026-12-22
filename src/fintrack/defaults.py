@@ -108,6 +108,14 @@ CHANNEL_CATEGORIES: dict[tuple[str, str], str] = {
     ("INTEREST", "credit"): "Interest",
 }
 
+# The same for a credit card's own statement, before the general patterns: money that arrives there is your payment of the
+# bill, not income.
+CARD_CATEGORIES: dict[tuple[str, str], str] = {
+    ("BILLPAY", "credit"): "Self Transfer",
+    ("CHARGES", "debit"): "Fees & Charges",
+    ("CHARGES", "credit"): "Fees & Charges",  # one that the bank took back
+}
+
 # Ordered: the first matching rule wins. Patterns are case-insensitive regular
 # expressions matched against the narration. direction: any | debit | credit
 DEFAULT_RULES: list[tuple[str, str, str, str]] = [

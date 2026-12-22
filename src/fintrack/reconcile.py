@@ -3,6 +3,9 @@
 Because every bank row carries the balance after it, the ledger must form an unbroken
 chain: balance[i] = balance[i-1] + amount[i]. A break means transactions are missing -
 almost always a statement period you forgot to import.
+
+A credit card's rows have no balance. There each statement was checked against its own totals at the import, and what
+you owed at the end of one has to be what the next one starts with.
 """
 
 from __future__ import annotations
@@ -12,7 +15,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
-from .util import parse_date
+from .util import is_card, parse_date
 
 
 @dataclass
@@ -92,7 +95,9 @@ def missing_statements(df: pd.DataFrame, imports: pd.DataFrame) -> list[tuple[st
             before = [_paise(x) for x in rows.loc[rows["period_end"] == end.isoformat(), "closing_balance"]]
             after = [_paise(x) for x in rows.loc[rows["period_start"] == start.isoformat(), "opening_balance"]]
             pairs = [(a, b) for a in before for b in after if a is not None and b is not None]
-            if not any(a == b for a, b in pairs):
+            if not pairs and is_card(acct):
+                continue  # a card's file without totals says nothing about the days around it
+            if not any(abs(a - b) <= 50 for a, b in pairs):  # HDFC rounds what is due on a card to whole rupees
                 found.append((acct, end + timedelta(days=1), start - timedelta(days=1)))
     return found
 
