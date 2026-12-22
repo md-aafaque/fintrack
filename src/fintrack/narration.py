@@ -177,6 +177,44 @@ def parse_narration(narration: str) -> Parsed:
     return Parsed(channel, name, name_key(name), vpa)
 
 
+# --------------------------------------------------------------------------- credit cards
+
+# your payment of the bill, as opposed to a refund from a shop
+_CARD_PAYMENT = re.compile(
+    r"THANK ?YOU|\b(PAYMENT|PYMT|PMT) (RECEIVED|RECD)\b|^AUTO ?(PAY|DEBIT)\b|^BBPS\b|^BPPY\b|^CC ?PAYMENT|^CREDIT CARD PAYMENT|"
+    r"^(NET ?BANKING|TELE|IMPS|NEFT|RTGS|UPI|NB|MB|IB|ONLINE|MOBILE ?BANKING) (TRANSFER|TRF|PAYMENT|PYMT|PMT)\b")
+_CARD_FEE = re.compile(
+    r"^[ICS]?GST\b|\b(ANNUAL|RENEWAL|JOINING|MEMBERSHIP|LATE( PAYMENT)?|OVER ?LIMIT|CASH ADVANCE|MARK ?UP|FINANCE|INTEREST|SERVICE|"
+    r"PROCESSING|TRANSACTION|REDEMPTION|CARD)( \w+)? (FEES?|CHARGES?)\b|\bFUEL SURCHARGE\b|\bINTEREST\b")
+_REF = re.compile(r"\s*\(?\bREF(ERENCE)?( ?NO)?[ .:#]*(#|\d{4}).*$")
+_ABROAD = re.compile(r"\s+(USD|EUR|GBP|AED|SGD|THB|JPY|AUD|CAD|CHF|MYR|IDR|LKR|NPR)\s*[\d.,]+$")
+_GATEWAY = re.compile(r"^(PYU|PAYU|RAZ|RAZORPAY|RSP|PTM|PAYTM|CAS|CASHFREE|CCA|CCAVENUE|BDSK|BILLDESK|PHONEPE|PAYPAL|SMEPAY|IND|INF)\s*\*\s*")
+_CITY = re.compile(
+    r"[\s,]+(MUMBAI|NAVI MUMBAI|THANE|(NEW )?DELHI|BANGALORE|BENGALURU|HYDERABAD|SECUNDERABAD|CHENNAI|KOLKATA|PUNE|GURGAON|GURUGRAM|"
+    r"NOIDA|GHAZIABAD|FARIDABAD|AHMEDABAD|SURAT|VADODARA|JAIPUR|UDAIPUR|LUCKNOW|KANPUR|INDORE|BHOPAL|NAGPUR|NASHIK|PATNA|RANCHI|"
+    r"BHUBANESWAR|GUWAHATI|CHANDIGARH|MOHALI|LUDHIANA|AMRITSAR|KOCHI|COCHIN|ERNAKULAM|THIRUVANANTHAPURAM|COIMBATORE|MADURAI|MYSORE|"
+    r"MYSURU|MANGALORE|VISAKHAPATNAM|VIJAYAWADA|GOA|PANAJI)$")
+
+
+def parse_card_narration(narration: str, amount: int) -> Parsed:
+    """A purchase names the shop, often with a payment service before it and the city after it:
+    'PYU*BIGBASKET BENGALURU' -> BIGBASKET, the same payee as in your bank account."""
+    up = norm_space(narration).upper()
+    if amount > 0 and _CARD_PAYMENT.search(up):
+        return Parsed("BILLPAY", "CARD PAYMENT", "CARDPAYMENT", "")
+    if _CARD_FEE.search(up):
+        name = _FIXED_NAMES["CHARGES"]
+        return Parsed("CHARGES", name, name_key(name), "")
+    if up.startswith("UPI-") or up.startswith("UPI/"):  # a RuPay card, used like an account
+        return parse_narration(narration)
+    shop = _GATEWAY.sub("", _ABROAD.sub("", _REF.sub("", up)))
+    shop = re.sub(r"[\s,]+IN(D)?$", "", shop)  # the country
+    shop = _CITY.sub("", shop)
+    shop = re.sub(r"^WWW[. ](.+?)[. ](COM|IN|CO|NET|ORG)\b.*$", r"\1", shop)
+    name = clean_name(shop) or signature(up)
+    return Parsed("CARD", name, name_key(name), "")
+
+
 _ACRONYMS = set(
     """ATM UPI NEFT IMPS RTGS NACH ACH EMI GST BBPS MF SIP ICCL BSE NSE NPS PPF FD RD LIC HDFC ICICI SBI IDFC
     IRCTC HPCL BPCL IOCL KFC PVR INOX ACT BMRCL DMRC BESCOM BSNL MTNL OYO CRED LTD PVT LLP TCS HCL ITC UTI DSP
