@@ -36,7 +36,14 @@ jobs:
       - run: python -m pip install --prefer-binary -e ".[dev]"
       # shows which browser prints the PDFs on this system
       - run: python -m fintrack doctor
+      # so that a scheduled job can be tested: this starts systemd for the user, as a login would
+      - if: runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id --user)" >> "$GITHUB_ENV"
       - run: python -m pytest -ra
+        env:
+          FINTRACK_TEST_SCHEDULER: "1"
       # needs a local model, which CI doesn't have; its answer key and scoring are covered by the tests
       - run: python evals/ask_eval.py --skip-without-ollama
       # what a new user does on Linux: setup.sh, a demo, and a PDF printed by a real browser (macos.yml does the same)

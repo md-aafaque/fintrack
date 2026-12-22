@@ -32,10 +32,10 @@ from . import analytics as an
 from . import dashboard
 from .categorize import (
     UNCATEGORIZED,
-    categorize_ledger,
     load_categories,
     load_merchants,
     load_overrides,
+    recategorize,
     review_queue,
     run_ai_labelling,
     save_merchants,
@@ -44,12 +44,13 @@ from .categorize import (
 )
 from .config import Config, load_config
 from .importer import inbox_files, run_import
-from .ledger import load_imports, load_ledger, save_ledger
+from .ledger import load_imports, load_ledger
 from .llm import LLMError, Ollama, find_ollama, ollama_incomplete
+from .locking import DataLock, data_lock
 from .narration import display_name
 from .parsing import SUPPORTED_SUFFIXES
 from .printing import PrintError
-from .util import account_label, write_csv_atomic
+from .util import FileLockedError, account_label, write_csv_atomic
 
 WEB = Path(__file__).parent / "web"
 
@@ -65,7 +66,6 @@ class App:
 
     def __init__(self, cfg: Config):
         self.cfg = cfg
-        self.lock = threading.RLock()
         self.token = secrets.token_urlsafe(18)
         self.job: dict = {"state": "idle"}
         self._asker = None
@@ -73,6 +73,10 @@ class App:
 
     def today(self) -> date:
         return date.today()
+
+    @property
+    def lock(self) -> DataLock:
+        return data_lock(self.cfg)
 
     # ------------------------------------------------------------- data
     def load(self):
@@ -101,11 +105,7 @@ class App:
         return None, None
 
     def recategorize(self, ledger: pd.DataFrame | None = None) -> pd.DataFrame:
-        with self.lock:
-            ledger = load_ledger(self.cfg) if ledger is None else ledger
-            ledger, _ = categorize_ledger(self.cfg, ledger)
-            save_ledger(self.cfg, ledger)
-            return ledger
+        return recategorize(self.cfg, ledger)[0]
 
     def period(self, spec: str | None, edf: pd.DataFrame) -> an.Period:
         if spec:
@@ -435,11 +435,10 @@ class App:
         return {"ok": True, "name": dest.name}
 
     def do_import(self, body: dict) -> dict:
-        with self.lock:
-            paths = inbox_files(self.cfg)
-            if not paths:
-                return {"files": [], "added": 0}
-            results, _ = run_import(self.cfg, paths, password=body.get("password") or None, from_inbox=True)
+        paths = inbox_files(self.cfg)
+        if not paths:
+            return {"files": [], "added": 0}
+        results, _ = run_import(self.cfg, paths, password=body.get("password") or None, from_inbox=True)
         files = []
         for r in results:
             s = r.stmt
@@ -461,7 +460,7 @@ class App:
 
         def work():
             try:
-                res = run_ai_labelling(self.cfg, load_ledger(self.cfg), retry=bool(body.get("retry")),
+                res = run_ai_labelling(self.cfg, retry=bool(body.get("retry")),
                                        on_progress=lambda d, t: self.job.update(done=d, total=t))
                 self.job.update(state="done", labelled=res["labelled"], total=res["total"], error=res["error"])
             except Exception as exc:  # noqa: BLE001 - report to the UI
@@ -580,11 +579,17 @@ class App:
         if not state:
             raise ApiError("Nothing to undo.")
         with self.lock:
+            now = load_merchants(self.cfg)
             for p, data in state["files"].items():
                 if data is None:
                     p.unlink(missing_ok=True)
                 else:
                     p.write_bytes(data)
+            # what the AI has labelled since then is not part of the change that you undo
+            before = load_merchants(self.cfg)
+            by_ai = now[(now["source"] == "llm") & ~now["key"].isin(before["key"])]
+            if len(by_ai):
+                save_merchants(self.cfg, pd.concat([before, by_ai], ignore_index=True))
             self.undo_state = None
             self.recategorize()
         return {"ok": True, "undone": state["label"]}
@@ -887,7 +892,7 @@ def make_handler(app: App, allowed_hosts: set[str]):
                 return self._json({"error": "Not found"}, 404)
             except ApiError as exc:
                 return self._json({"error": str(exc)}, exc.status)
-            except (ValueError, LLMError, PrintError) as exc:
+            except (ValueError, LLMError, PrintError, FileLockedError) as exc:
                 return self._json({"error": str(exc)}, 400)
             except ConnectionError:
                 pass  # you opened another page before this reply was complete

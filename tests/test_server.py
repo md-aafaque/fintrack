@@ -11,6 +11,7 @@ import pytest
 from fintrack.ledger import load_ledger
 from fintrack.printing import find_browser
 from fintrack.server import App, make_handler, set_self_names
+from fintrack.util import FileLockedError
 
 
 @pytest.fixture
@@ -67,6 +68,16 @@ def test_a_browser_that_left_is_no_error(live, monkeypatch, capfd):
     with pytest.raises(ConnectionError):  # nothing is sent any more
         call("/api/meta")
     assert "Traceback" not in capfd.readouterr().err
+
+
+def test_a_file_that_is_open_elsewhere(live, monkeypatch):
+    call, app = live
+
+    def locked(_body):
+        raise FileLockedError("Close it and retry.")
+
+    monkeypatch.setattr(app, "undo", locked)
+    assert call("/api/undo", {}) == (400, {"error": "Close it and retry."})
 
 
 def test_overview_and_transactions(live):

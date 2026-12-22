@@ -1,10 +1,13 @@
+import io
+import re
 from datetime import date
 
 import pdfplumber
 import pytest
+from rich.table import Table
 
 from fintrack import analytics as an
-from fintrack import charts
+from fintrack import charts, cli
 from fintrack.categorize import load_categories, load_merchants, load_overrides
 from fintrack.cli import main
 from fintrack.dashboard import overview
@@ -96,3 +99,21 @@ def test_cli_end_to_end(tmp_path, demo_files, capsys):
     assert load_overrides(cfg)["txn_id"].tolist() == [tid]
     assert load_ledger(cfg).set_index("txn_id").loc[tid, "category"] == "Entertainment"
     assert main(["--project", root, "label", "NOBODY HERE", "shopping"]) == 1
+
+
+@pytest.mark.parametrize("text, printed", [
+    ("[bold]statement [oct].pdf[/]", "statement [oct].pdf"),
+    ("in config.toml ([llm] enabled = false)", "in config.toml ([llm] enabled = false)"),
+    ("[red]C:\\[data]\\[/] and [1], [/usr] and :tea:", "C:\\[data]\\ and [1], [/usr] and :tea:"),
+])
+def test_text_from_outside_is_printed_as_it_is(text, printed):
+    for color in (None, "standard"):
+        con = cli._Console(file=io.StringIO(), width=80, force_terminal=bool(color), color_system=color)
+        con.print(text)
+        table = Table(box=None, show_header=False)
+        table.add_row(text)
+        con.print(table)
+        con.print("[bold]" + printed, markup=False)
+        lines = [line.rstrip() for line in con.file.getvalue().splitlines()]
+        assert [re.sub(r"\x1b\[[\d;]*m", "", line).strip() for line in lines] == [printed, printed, "[bold]" + printed]
+        assert ("\x1b[" in lines[0]) == bool(color and text != printed)
