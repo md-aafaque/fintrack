@@ -6,7 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Linux and macOS: `setup.sh` and a `./fin` launcher, with CI on Ubuntu and macOS as well as Windows.
+- `fin report --basic` makes a plainer PDF on a computer without a browser.
+- `fin doctor` shows which browser prints the PDFs, and `FINTRACK_BROWSER` accepts a command name.
+
 ### Changed
+- When no Edge, Chrome or Chromium is found, `fin report` and the app now say what to install.
+  Before, they silently switched to the plainer layout.
 - The project moved to [md-aafaque/fintrack](https://github.com/md-aafaque/fintrack); links, package metadata and
   the license holder now say so.
 

@@ -941,7 +941,7 @@
       <section class="card"><h2>Keyboard</h2><p class="card-sub">Press <kbd>Ctrl</kbd> + <kbd>K</kbd> anywhere to search everything, <kbd>?</kbd> for all shortcuts.</p></section>
       <section class="card"><h2>Your data</h2><p class="small">Data: <code>${esc(s.data_dir)}</code><br>Reports: <code>${esc(s.reports_dir)}</code></p>
         <p class="card-sub">Everything stays on this PC. Back up the data and statements folders now and then.
-          To open this app on your phone over home Wi-Fi, start it with <code>.\\fin ui --phone</code>.</p></section>`;
+          To open this app on your phone over home Wi-Fi, start it with <code>fin ui --phone</code>.</p></section>`;
     $("#st-save-names").onclick = async () => {
       const names = $("#st-names").value.split(",").map(x => x.trim()).filter(Boolean);
       try { await api("/api/settings", { body: { self_names: names } }); toast("Saved. Transfers re-categorised.", "ok"); App.refreshMeta(); }
