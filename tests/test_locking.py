@@ -236,12 +236,11 @@ def other_program(cfg):
     """Another process that has the lock until its input is closed."""
     code = ("import sys; from pathlib import Path; from fintrack.config import load_config; from fintrack.locking import "
             "data_lock\nwith data_lock(load_config(Path(sys.argv[1]))): print('locked', flush=True); sys.stdin.read()")
-    proc = subprocess.Popen([sys.executable, "-c", code, str(cfg.root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            text=True)
-    assert proc.stdout.readline().strip() == "locked"
-    yield proc
-    proc.kill()
-    proc.communicate()
+    with subprocess.Popen([sys.executable, "-c", code, str(cfg.root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True) as proc:
+        assert proc.stdout.readline().strip() == "locked"
+        yield proc
+        proc.kill()
 
 
 def test_a_program_waits_for_the_other_one(cfg, other_program):
