@@ -4,6 +4,8 @@
     python evals/ask_eval.py --set tuning    the set to use while changing fin ask; nothing is saved
     python evals/ask_eval.py --show          print the tables from the saved results; needs no model
 
+evals/results/ also keeps the run on fin ask as released in 0.1.0, before this eval led to any changes.
+
 It needs Ollama and the model, and uses only the synthetic ledger that ``fin demo`` makes, in a temporary folder.
 What is measured and how answers are scored: evals/README.md. Questions and answer key: ask_questions.py.
 """
@@ -44,7 +46,7 @@ from fintrack.llm import LLMError, LLMUnavailable, Ollama
 RESULTS = Path(__file__).parent / "results"
 MODES = {"form": "Fills in a form (fintrack)", "sql": "Writes SQL itself (baseline)"}
 VERDICTS = {"correct": "Completely right", "partial": "Partly right", "wrong": "Wrong", "no answer": "No answer"}
-GROUPS = {"questions the form has fields for": TYPES[:6], "two-part and free-form questions": TYPES[6:]}
+GROUPS = {"totals, categories, payees, comparisons, top N, periods": TYPES[:6], "two-part and free-form": TYPES[6:]}
 
 
 # --------------------------------------------------------------------------- setting up
@@ -280,18 +282,41 @@ def headline(results: dict) -> str:
     return "\n".join(lines)
 
 
+def head_to_head(results: dict) -> str:
+    form, sql = ([a["verdict"] == "correct" for a in results["answers"][m]] for m in MODES)
+    only_form, only_sql = (sum(x and not y for x, y in pairs) for pairs in (zip(form, sql), zip(sql, form)))
+    n = only_form + only_sql
+    p = min(1.0, 2 * sum(math.comb(n, i) for i in range(min(only_form, only_sql) + 1)) / 2**n)
+    return (f"Only the form is right on {only_form} questions, and only the baseline on {only_sql}. If the two were equally "
+            f"good, a split at least this uneven would have a probability of {p:.2f} (exact McNemar test).")
+
+
 def details(results: dict) -> str:
     s, r = results["summary"], results["run"]
+    model_sql = {m: sum(a["answered_with"] != "structured" for a in results["answers"][m]) for m in s}
     lines = [headline(results),
+             "| Questions sent to model-written SQL | " + " | ".join(str(n) for n in model_sql.values()) + " |",
              "| Model calls per question | " + " | ".join(f"{x['calls_per_question']:.2f}" for x in s.values()) + " |",
              "| Prompt tokens per call | " + " | ".join(f"{x['prompt_tokens_per_call']:,}" for x in s.values()) + " |",
              "", f"| Completely right, by type | {' | '.join(MODES[m] for m in s)} |", "|---|" + "---|" * len(s)]
     lines += [f"| {t} | " + " | ".join(x["correct_by_type"].get(t, "-") for x in s.values()) + " |" for t in TYPES]
+    if len(s) == len(MODES):
+        lines += ["", head_to_head(results)]
     m, h = r["model"], r["machine"]
     lines += ["", f"Run on {r['date']} with `{m['model']}` ({m['parameters']}, {m['quantization']}, digest "
                   f"`{m['digest'][:12]}`) on Ollama {m['ollama']}, {m['on_gpu_pct']}% on the GPU. {h['processor']}, "
                   f"{h['ram_gb']} GB RAM, {h['graphics'] or 'graphics card unknown'}, {h['system']}. fintrack {r['fintrack']}"
                   + (f" at commit `{r['commit']}`." if r.get("commit") else ".")]
+    return "\n".join(lines)
+
+
+def before_and_after(old: dict, new: dict) -> str:
+    """Both modes, as released in 0.1.0 and now, on the same held-out questions."""
+    lines = ["| Completely right | fintrack 0.1.0 | Now |", "|---|---|---|"]
+    for mode, name in MODES.items():
+        a, b = old["summary"][mode], new["summary"][mode]
+        lines.append(f"| {name} | {_share(a['correct'], a['questions'])} | **{_share(b['correct'], b['questions'])}** |")
+        lines += [f"| - {t} | {a['correct_by_type'][t]} | {b['correct_by_type'][t]} |" for t in TYPES]
     return "\n".join(lines)
 
 
@@ -318,7 +343,9 @@ def main(argv: list[str] | None = None) -> int:
         cfg.llm.model = args.model or cfg.llm.model
         out = args.out or results_path(cfg.llm.model)
         if args.show:
-            print(details(json.loads(out.read_text(encoding="utf-8"))))
+            saved, first = (json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+                            for p in (out, out.with_name(f"{out.stem}-v0.1.0.json")))
+            print(details(saved) + (f"\n\n{before_and_after(first, saved)}" if first else ""))
             return 0
         wanted = [w.strip().casefold() for w in (args.only or "").split(",") if w.strip()]
         questions = [q for q in SETS[args.set]

@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-from ask_eval import RESULTS, VERDICTS, details, headline, main, score, summarise
+from ask_eval import RESULTS, VERDICTS, before_and_after, details, headline, main, score, summarise
 from ask_questions import HELD_OUT, QUESTIONS, ROWS, SETS, TODAY, TYPES
 
 from fintrack import analytics as an
@@ -129,24 +129,29 @@ def test_summary_counts_and_times():
 
 # --------------------------------------------------------------------------- published numbers
 
-@pytest.fixture(scope="module")
-def saved():
-    return json.loads((RESULTS / "qwen2.5-3b.json").read_text(encoding="utf-8"))
+def saved(name="qwen2.5-3b"):
+    return json.loads((RESULTS / f"{name}.json").read_text(encoding="utf-8"))
 
 
-def test_saved_results_are_scored_by_the_current_rules(saved):
-    for mode, answers in saved["answers"].items():
+@pytest.mark.parametrize("name", ["qwen2.5-3b", "qwen2.5-3b-v0.1.0"])
+def test_saved_results_are_scored_by_the_current_rules(name):
+    results = saved(name)
+    for mode, answers in results["answers"].items():
         assert [a["id"] for a in answers] == [q.id for q in HELD_OUT] and {a["verdict"] for a in answers} <= set(VERDICTS)
         for a in answers:
             if a["rows"] <= 12:  # longer tables are cut in the file
                 shown = score(BY_ID[a["id"]], pd.DataFrame(a["table"]) if a["table"] else None, a["sentence"])
                 assert shown == a["verdict"], (mode, a["id"])
-        assert summarise(answers) == saved["summary"][mode]
+        assert summarise(answers) == results["summary"][mode]
 
 
-@pytest.mark.parametrize("path, render", [("README.md", headline), ("evals/README.md", details)])
-def test_readme_shows_the_saved_results(saved, path, render):
-    assert render(saved) in (REPO / path).read_text(encoding="utf-8"), "paste in: python evals/ask_eval.py --show"
+@pytest.mark.parametrize("path, table", [
+    ("README.md", lambda: headline(saved())),
+    ("evals/README.md", lambda: details(saved())),
+    ("evals/README.md", lambda: before_and_after(saved("qwen2.5-3b-v0.1.0"), saved())),
+])
+def test_readme_shows_the_saved_results(path, table):
+    assert table() in (REPO / path).read_text(encoding="utf-8"), "paste in: python evals/ask_eval.py --show"
 
 
 def test_eval_is_skipped_without_ollama(monkeypatch, capsys):
