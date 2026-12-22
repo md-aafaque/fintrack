@@ -32,6 +32,8 @@ python -m pytest
 - Keep each pull request to one change, and add or update tests for it (`tests/`).
 - Run `python -m pytest` before opening the pull request; CI runs the same tests on Windows,
   Ubuntu and macOS. Mark a test that only makes sense on one system instead of deleting it.
+  One test registers a real scheduled job and removes it again. It only runs if
+  `FINTRACK_TEST_SCHEDULER=1` is set, as it is on CI.
 - Parsing must stay deterministic. The local AI is never used to read statements, because a
   model can silently change a digit (see "How it stays correct" in the README).
 - No new network connections. fintrack talks only to Ollama on `127.0.0.1`.

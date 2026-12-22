@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **The monthly report by itself**: after `fin schedule on`, your computer imports the inbox once a day and makes last
+  month's report as soon as every account has its statement, or on the 20th without the ones that didn't come. It makes
+  the report again when a late statement or a new label changes it. Uses Task Scheduler, launchd or systemd, and needs
+  no administrator rights.
 - Every environment variable that starts with `FIN_PDF_PASSWORD` is tried on a locked PDF, because your bank and your
   card may use different passwords.
 - **Credit cards**: statements of HDFC (CSV, Excel, both PDF layouts), ICICI (CSV, PDF), Axis (PDF) and SBI Card (PDF).
