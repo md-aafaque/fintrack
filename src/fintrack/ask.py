@@ -8,9 +8,9 @@ writes the answer sentence from the real numbers. evals/ measures how well this 
 
 Questions the form cannot express fall back to model-written SQL, clearly labelled, with the SQL
 shown. A small model rarely admits that a question doesn't fit and fills in the closest form instead,
-so code checks that too: amount limits, single payments, dates, exclusions, or any number in the
-question that the form doesn't account for. Everything runs on a read-only in-memory SQLite copy (an
-authorizer blocks all but SELECT).
+so code checks that too: weekends, exclusions, percentages, or any number in the question that the
+form doesn't account for. Code reads two things by itself: "orders over 400" and "my largest payment".
+Everything runs on a read-only in-memory SQLite copy (an authorizer blocks all but SELECT).
 """
 
 from __future__ import annotations
@@ -140,6 +140,9 @@ class QuerySpec:
     categories: list[str] = field(default_factory=list)
     payees: list[str] = field(default_factory=list)
     top: int = 0
+    # these two are read from the question by code, not by the model
+    limit: tuple[str, float] | None = None  # "orders over 400" is (">", 400)
+    pick: str = ""  # a key of PICKS: single payments instead of a total
 
     @classmethod
     def from_json(cls, data: dict, cats: dict[str, Category]) -> "QuerySpec":
@@ -180,17 +183,34 @@ class QuerySpec:
             bits.append(f"by {self.group_by}")
         if self.compare != "none":
             bits.append("vs " + self.compare.replace("_", " "))
-        if self.top:
+        if self.pick:
+            bits[0] = f"{self.pick} {f'{self.top} payments' if self.top > 1 else 'payment'}"
+        elif self.top:
             bits.append(f"top {self.top}")
+        if self.limit:
+            bits.append(_limit_words(self.limit))
         return " · ".join(bits)
+
+    def for_model(self) -> str:
+        """The form as the model fills it in."""
+        return json.dumps({k: v for k, v in asdict(self).items() if k not in ("limit", "pick")})
+
+
+def _limit_words(limit: tuple[str, float]) -> str:
+    words = {">": "over", ">=": "of at least", "<": "under", "<=": "of at most"}
+    return f"payments {words[limit[0]]} {fmt_inr(limit[1])}"
 
 
 def _category_named(text: str, cats: dict[str, Category]) -> str | None:
     """The category that a word means: SUBSCRIPTION -> Subscriptions, FOOD -> Food & Dining."""
     def key(s: str) -> str:
-        return re.sub(r"[^a-z]", "", s.lower()).removesuffix("s")
+        return re.sub(r"[^a-z]", "", s.lower()).removesuffix("s").replace("person", "people")
 
     return next((name for name in cats if key(text) and key(text) in map(key, (name, *name.split("&")))), None)
+
+
+PICKS = {"largest": "debit DESC, date DESC", "smallest": "debit, date DESC",
+         "last": "date DESC, day_seq DESC", "first": "date, day_seq"}
 
 
 def _q(s: str) -> str:
@@ -215,7 +235,14 @@ def build_sql(q: QuerySpec, start: date, end: date) -> str:
             like = _q(f"%{p}%")
             ors += [f"UPPER(counterparty) LIKE {like}", f"UPPER(narration) LIKE {like}"]
         where.append("(" + " OR ".join(ors) + ")")
+    if q.limit or q.pick:
+        where.append("debit > 0 AND kind <> 'transfer'")
+    if q.limit:
+        where.append(f"debit {q.limit[0]} {q.limit[1]}")
     cond = " AND ".join(where)
+    if q.pick:
+        return (f"SELECT date, counterparty AS payee, ROUND(debit, 0) AS value FROM txns WHERE {cond} "
+                f"ORDER BY {PICKS[q.pick]} LIMIT {q.top or 1}")
     col = GROUPS.get(q.group_by)
     if col is None:
         return f"SELECT {value} AS value FROM txns WHERE {cond}"
@@ -276,6 +303,8 @@ def _latest_equivalent(spec: str, data_max: date, fy_start: int) -> an.Period:
 
 
 def _subject(q: QuerySpec, label: str) -> str:
+    if q.limit:
+        return f"{_subject(replace(q, limit=None), label)} ({_limit_words(q.limit)})"
     cats = ", ".join(q.categories)
     payees = ", ".join(display_name(p) for p in q.payees)
     if q.metric == "spend":
@@ -300,6 +329,15 @@ def _when(label: str) -> str:
     if label[:1].isdigit() and dash in label:
         return "from " + label.replace(dash, " to ")
     return f"on {label}" if re.match(r"\d{1,2} ", label) else f"in {label}"
+
+
+def _is_partial(p: an.Period, start: date, end: date) -> bool:
+    return (start, end) != (p.start, p.end) and p.label != "all your data" and "last " not in p.label
+
+
+def _covered(p: an.Period, start: date, end: date) -> str:
+    """The period's name, or its dates if the statements cover only part of it."""
+    return f"{fmt_date(start)} – {fmt_date(end)}" if _is_partial(p, start, end) else p.short
 
 
 def _pretty_key(group: str, value) -> str:
@@ -352,17 +390,38 @@ def run_structured(conn: sqlite3.Connection, q: QuerySpec, today: date, data_min
                                 f"{fmt_date(data_min)} to {fmt_date(data_max)}.")
     if other is not None and (max(other.start, data_min), min(other.end, data_max)) == (start, end):
         other = None  # the same days twice
+    if q.pick:
+        res = _single_payments(conn, q, start, end, _when(_covered(p, start, end)))
+        return replace(res, text=lead + res.text)
     figures = [replace(q, metric=m) for m in (q.metric, q.also) if m != "none"]
     parts = [_figure(conn, f, p, other, start, end, data_min, data_max) for f in figures]
     table = parts[0].table if len(parts) == 1 else _side_by_side(parts, [_metric(f) for f in figures])
     return StructuredResult(table, ";\n".join(x.sql for x in parts), lead + " ".join(x.text for x in parts))
 
 
+def _single_payments(conn: sqlite3.Connection, q: QuerySpec, start: date, end: date, when: str) -> StructuredResult:
+    sql = build_sql(q, start, end)
+    df = run_sql(conn, sql)
+    what = f"{len(df)} payments" if len(df) > 1 else "payment"
+    if q.payees:
+        what += " to " + ", ".join(display_name(p) for p in q.payees)
+    if q.categories:
+        what += " on " + ", ".join(q.categories)
+    if q.limit:
+        what += f" ({_limit_words(q.limit)})"
+    if df.empty:
+        return StructuredResult(df, sql, f"No {what} {when}.")
+    df = pd.DataFrame({"Date": [fmt_date(date.fromisoformat(d)) for d in df["date"]],
+                       "Payee": [display_name(p) for p in df["payee"]], "Paid": df["value"]})
+    shown = "; ".join(f"{fmt_inr(r.Paid)} to {r.Payee} on {r.Date}" for r in df.head(3).itertuples())
+    more = f"; and {len(df) - 3} more" if len(df) > 3 else ""
+    return StructuredResult(df, sql, f"{q.pick.capitalize()} {what} {when}: {shown}{more}.")
+
+
 def _figure(conn: sqlite3.Connection, q: QuerySpec, p: an.Period, other: an.Period | None, start: date, end: date,
             data_min: date, data_max: date) -> StructuredResult:
     """One metric over start..end of a period, compared with an earlier or another period if asked."""
-    partial = (start, end) != (p.start, p.end) and p.label not in ("all your data",) and "last " not in p.label
-    cur_label = (f"{fmt_date(start)} – {fmt_date(end)}" if partial else p.short)
+    partial, cur_label = _is_partial(p, start, end), _covered(p, start, end)
 
     if q.metric == "balance":
         sql = ("SELECT account, balance FROM (SELECT account, balance, ROW_NUMBER() OVER (PARTITION BY account "
@@ -414,13 +473,16 @@ def _figure(conn: sqlite3.Connection, q: QuerySpec, p: an.Period, other: an.Peri
     when = _when(cur_label)
     if group is None:
         v = cur["value"].iat[0] if not cur.empty else None
+        if v is None and kind == "money" and q.metric != "average_payment":
+            v = 0  # the sum of no payments
         if prev is None:
             table = pd.DataFrame({label: [v]})
             text = f"{what} {when}: {_fmt(v, kind)}.{note}"
         else:
             pv = prev["value"].iat[0] if not prev.empty else None
             ch = an.change(v or 0, pv) if pv is not None else None
-            table = pd.DataFrame({cur_label: [v], prev_label: [pv], "change_pct": [ch * 100 if ch is not None else None]})
+            table = pd.DataFrame({cur_label: [v], prev_label: [pv],
+                                  "change_pct": [ch * 100 if ch is not None else None]})
             text = f"{what}: {_fmt(v, kind)} {when}, compared with {_fmt(pv, kind)} {_when(prev_label)}"
             if ch is not None and abs(ch) >= 0.005:
                 text += f" ({'up' if ch > 0 else 'down'} {abs(ch) * 100:.0f}%)."
@@ -499,21 +561,73 @@ def _side_by_side(parts: list[StructuredResult], metrics: list[tuple[str, str, s
 
 # --------------------------------------------------------------------------- does the form fit the question?
 
+_PAYMENT = "(?:payment|transaction|purchase|order|bill)"
+# "orders over 400", "payments of at least Rs 1.5 lakh"; but "payments over 2025" and "orders over 2 years" are times
+_LIMIT = re.compile(rf"""(?ix)
+    (?P<on>\bon\s(?:my\s|all\s)?)? \b (?P<noun>{_PAYMENT}s?) \s (?:(?:of|that|which|were|was|are|is|worth|costing)\s)*
+    (?P<word>over|above|more\sthan|exceeding|at\sleast|under|below|less\sthan|at\smost) \s
+    (?:₹\s?|rs\.?\s?|inr\s|(?!20[1-3]\d\b)) (?P<amount>\d[\d,]*(?:\.\d+)?)
+    (?:\s?(?P<unit>k|thousand|l|lakhs?|cr|crores?))?
+    (?![.,]?\w|\s(?:day|week|month|year|time))""")
+_LIMIT_OPS = {"at least": ">=", "under": "<", "below": "<", "less than": "<", "at most": "<="}
+_PICK_WORDS = {**dict.fromkeys(["largest", "biggest", "highest", "costliest", "expensive"], "largest"),
+               **dict.fromkeys(["smallest", "lowest", "cheapest"], "smallest"),
+               **dict.fromkeys(["last", "latest", "recent"], "last"), "first": "first"}
+_PICK = re.compile(rf"""(?ix)
+    # my largest payment, the last 5 Swiggy orders; but not "last month's payments" or "my biggest expense category"
+    (?:\b when \s (?:was|were) \s (?:my\s|the\s)?)?
+        (?<!least\s)(?<!second\s)(?<!third\s)(?<!2nd\s)(?<!3rd\s) \b (?:(?P<n_a>\d{{1,2}})\s)? (?:most\s)?
+        (?P<a>{'|'.join(_PICK_WORDS)}) \s (?:(?P<n_b>\d{{1,2}})\s)?
+        (?P<rest> (?:(?!month|quarter|year|fy|financial|week|day|(?:in|on|to|from|for|and|with)\s)\S+\s){{0,2}}?
+            (?:expense|{_PAYMENT}(?P<many_a>s)?) ) \b (?!\s(?:categor|type|month|payee|merchant))
+    # which 5 payments were the largest
+    | \b (?:(?P<n_c>\d{{1,2}})\s)? (?P<noun>{_PAYMENT}(?P<many_b>s)?) \s (?:were|was|are|is) \s (?:the\s|my\s)?
+        (?P<b>largest|biggest|highest|smallest|lowest|cheapest) \b
+    # when did I last pay rent, the last time I paid rent
+    | \b when \s (?:did|was) \s (?:\w+\s){{1,2}}? (?P<c>last|first) (?:\stime)? \b
+    | \b (?:the\s)? (?P<d>last|first) \s time \b""")
+
+
+def read_payments(question: str) -> tuple[str, tuple[str, float] | None, str, int]:
+    """What code reads by itself: an amount limit, and which single payments are asked for (a key of PICKS, or "") and
+    how many. Returns the rest of the question for the model, which "last" or "over 400" would only confuse."""
+    text, limit = question, None
+    m = _LIMIT.search(text)
+    if m:
+        scale = {"k": 1_000, "t": 1_000, "l": 100_000, "c": 10_000_000}.get((m["unit"] or "-")[0].lower(), 1)
+        limit = (_LIMIT_OPS.get(" ".join(m["word"].lower().split()), ">"),
+                 round(float(m["amount"].replace(",", "")) * scale, 2))
+        kept = (m["on"] or "") + m["noun"]
+        if m["on"] and "bill" not in kept.lower():  # "spend on purchases" is all spending, "spend on bills" a category
+            kept = ""
+        text = text[:m.start()] + kept + text[m.end():]
+    m = _PICK.search(text)
+    if not m or re.search(r"(?i)\bhow (many|often)\b", text):
+        return " ".join(text.split()), limit, "", 0
+    pick = _PICK_WORDS[(m["a"] or m["b"] or m["c"] or m["d"]).lower()]
+    n = int(m["n_a"] or m["n_b"] or m["n_c"] or (10 if m["many_a"] or m["many_b"] else 1))
+    text = text[:m.start()] + (m["rest"] or m["noun"] or "") + text[m.end():]
+    return " ".join(text.split()), limit, pick, n
+
+
 # What a question can ask for that the form has no field for
 _NO_FIELD = re.compile(r"""(?ix)
-    # an amount limit: over 400, more than Rs 1,000
+    # an amount limit on something other than single payments: months over 90,000
     \b (over|above|below|under|than|least|exceeding) \s (₹|rs\.?\s?|inr\s)? (?!20\d\d\b) \d
-    # one payment, not a total: my largest payment, my last Swiggy order
-    | \b (largest|biggest|highest|smallest|lowest|costliest|most\sexpensive|first|last|latest|recent)
-      \s (?!month|quarter|year|fy|financial) (\S+\s)? (payment|transaction|purchase|order|bill|time)s? \b
+    | \b (hundred|thousand|lakhs?|crores?|million) \b
+    | \b (second|third|2nd|3rd) \s (last|most|largest|biggest|highest|smallest|lowest|cheapest) \b
     # certain days, or a list by day or week (the day of the week is fine: that is group_by "weekday")
-    | \b weekends? \b | \b (mon|tues|wednes|thurs|fri|satur|sun)days? \b | \b when \s (did|was|were|have) \b
+    | \b weekends? \b | \b (mon|tues|wednes|thurs|fri|satur|sun)days? \b
+    | \b when \s (did|was|were|have) \b
     | \b (daily|weekly) \b | \b (per|a|each|every|which|what) \s (day|week)s? \b (?!\sof) | (?<!to.) \b dates? \b
+    # moving money between your own accounts, which is not a payment
+    | \b (own|other) \s accounts? \b
     # leaving something out
     | \b (excluding|except|other\sthan|apart\sfrom|not\s(counting|including)) \b
     # counting something other than transactions
     | \b how \s many \s (\w+\s)? (merchants|payees|people|places|shops|stores|categories|days|months) \b
 """)
+_LIST = re.compile(rf"(?i)\b(which|what|list|show) ((of|me|are|were|all|my) ){{0,3}}{_PAYMENT}s\b")  # not a total
 _TIME_WORDS = re.compile(r"(?i)\b(20\d\d|fy|q[1-4]|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|this|last|past|"
                          r"previous|current|recent|latest|today|yesterday|now|since|ago|so far|till|until|to date|ytd)")
 _LAST_WORDS = re.compile(r"(?i)\b(last|past|previous|recent|latest|since|ago)")
@@ -535,7 +649,7 @@ def with_named_categories(q: QuerySpec, question: str, cats: dict[str, Category]
     if q.categories or q.payees or not about_spending:
         return q
     named = dict.fromkeys(_category_named(word, cats) for word in re.findall(r"[A-Za-z]+", question))
-    return replace(q, categories=[c for c in named if c and cats[c].kind == "expense"])
+    return replace(q, categories=[c for c in named if c and cats[c].kind in ("expense", "auto")])
 
 
 def left_out(question: str, q: QuerySpec, today: date, data_min: date, data_max: date, fy_start: int = 4) -> bool:
@@ -548,9 +662,13 @@ def left_out(question: str, q: QuerySpec, today: date, data_min: date, data_max:
     if re.search(r"(?i)\b(lowest|least|smallest|cheapest|fewest)\b", question) and (
             q.top or q.group_by not in ("month", "year", "weekday")):
         return True  # lists start with the highest
+    if re.search(r"(?i)\b(largest|biggest|highest|most|top)\b", question) and q.group_by == "none" and not compared:
+        return True  # a single total has no highest
 
     # every number must be accounted for: part of the period, a payee's name or "top"
-    known = {int(n) for n in re.findall(r"\d+", " ".join([q.period, *q.payees]))} | {q.top}
+    known = {int(n) for n in re.findall(r"\d+", " ".join([q.period, *q.payees]))}
+    if q.group_by != "none":  # "top" does nothing to a single total
+        known.add(q.top)
     quarters = set()
     financial = re.search(r"(?i)\bfy|financial|fiscal", question)
     for _, p in form_periods(q, today, data_min, data_max, fy_start):
@@ -680,6 +798,15 @@ _FOLLOW_UP = re.compile(r"(?i)^(and|what about|how about|same|also|now|vs\.?|ver
                         r"just|excluding|without)\b")
 
 
+_SMALL_WORDS = set("with on to at from i my did pay paid buy bought order orders payment payments".split())
+
+
+def _besides_time(question: str) -> set[str]:
+    """The words of a follow-up that aren't about a time: "and in September?" has none."""
+    return {w for w in re.findall(r"\w+", question.lower())
+            if w not in _TIME_ONLY and not re.fullmatch(r"\d+|q[1-4]|fy\d+", w)}
+
+
 @dataclass
 class Answer:
     question: str
@@ -698,7 +825,7 @@ class Asker:
     cats: dict[str, Category]
     today: date
     fy_start: int = 4
-    history: list[tuple[str, str, str]] = field(default_factory=list)  # question, form ("" if none), SQL
+    history: list[tuple[str, QuerySpec | None, str]] = field(default_factory=list)  # question, form if used, SQL
 
     def __post_init__(self):
         self.conn = build_db(self.edf)
@@ -730,17 +857,12 @@ class Asker:
     def _is_follow_up(self, question: str) -> bool:
         if not self.history:
             return False
-        short = len(question.split()) <= 4 and self.history[-1][1]  # after a free-form answer, "Top 5 payees" is new
-        return bool(_FOLLOW_UP.match(question.strip()) or short)
+        if _FOLLOW_UP.match(question.strip()) or not _besides_time(question):
+            return True
+        last = self.history[-1][1]  # after "orders over 400" or a free-form answer, "Top 5 payees" is a new question
+        return len(question.split()) <= 4 and last is not None and not (last.limit or last.pick)
 
-    def _same_but_for_the_time(self, question: str, q: QuerySpec) -> QuerySpec:
-        """"and in September?" is the last question about another month: the model tends to drop the rest of it."""
-        words = re.findall(r"\w+", question.lower())
-        if all(w in _TIME_ONLY or re.fullmatch(r"\d+|q[1-4]|fy\d+", w) for w in words):
-            return replace(QuerySpec(**json.loads(self.history[-1][1])), period=q.period)
-        return q
-
-    def parse(self, question: str) -> QuerySpec:
+    def parse(self, question: str, follow_up: bool = False) -> QuerySpec:
         schema = {
             "type": "object",
             "properties": {
@@ -756,12 +878,13 @@ class Asker:
             "required": ["metric", "also", "period", "compare", "group_by", "categories", "payees", "top"],
         }
         msgs = [{"role": "system", "content": _INTENT_SYSTEM.format(**self.ctx)}]
-        for q, spec, _ in _EXAMPLES:
+        for q, form, _ in _EXAMPLES:
             msgs += [{"role": "user", "content": self._fill(q)},
-                     {"role": "assistant", "content": json.dumps(self._fill(spec))}]
-        if self._is_follow_up(question):
-            q, spec_json, _ = self.history[-1]
-            msgs += [{"role": "user", "content": q}, {"role": "assistant", "content": spec_json}]
+                     {"role": "assistant", "content": json.dumps(self._fill(form))}]
+        if follow_up:
+            q, spec, _ = self.history[-1]
+            msgs += [{"role": "user", "content": read_payments(q)[0]},
+                     {"role": "assistant", "content": spec.for_model()}]
         msgs.append({"role": "user", "content": question})
         text = self.client.chat(msgs, schema=schema, max_tokens=200)
         try:
@@ -770,23 +893,59 @@ class Asker:
             raise LLMError(f"The model returned invalid JSON: {text[:120]}") from exc
         return QuerySpec.from_json(data, self.cats)
 
+    def _payments(self, q: QuerySpec, text: str, limit: tuple[str, float] | None, pick: str,
+                  n: int) -> QuerySpec | None:
+        """The form for "orders over 400" or "my largest payment", which are about money that went out: None for "my
+        last salary payment". Nor can a form say "the largest payment of each month" or "my largest payment by card"."""
+        if {q.metric, q.also} & {"income", "money_in", "savings", "savings_rate", "balance"} or any(
+                self.cats[c].kind in ("income", "transfer") for c in q.categories):
+            return None
+        if not pick:
+            return replace(q, limit=limit)
+        if q.also != "none" or q.compare != "none" or "," in q.period or re.search(
+                r"(?i)\b(each|every|per|by|monthly|yearly)\b", text):
+            return None
+        return replace(q, metric="spend", group_by="none", top=n, limit=limit, pick=pick)
+
+    def _same_question(self, last: QuerySpec, q: QuerySpec, text: str) -> QuerySpec:
+        """"and in September?" is the last question about another month, and after "my last order", "and from Zomato?"
+        is the same about another payee. The model tends to drop the rest of the question, so code keeps it."""
+        said = _besides_time(text)
+        if not said:
+            return replace(last, period=q.period)
+        if not (last.limit or last.pick):
+            return q
+        payees = [p for p in q.payees if p.lower() in text.lower()]
+        named = {w: c for w in said if (c := _category_named(w, self.cats))}
+        if said - set(" ".join(payees).lower().split()) - set(named) - _SMALL_WORDS:
+            return replace(q, limit=last.limit)  # "and how much did they cost?"
+        return replace(last, payees=payees, categories=list(dict.fromkeys(named.values())),
+                       period=q.period if _TIME_WORDS.search(text) else last.period)
+
     def ask(self, question: str, phrase: bool = True) -> Answer:
         follow_up = self._is_follow_up(question)
-        if _NO_FIELD.search(question) or (follow_up and not self.history[-1][1]):
+        last = self.history[-1][1] if follow_up else None
+        text, limit, pick, n = read_payments(question)
+        if (follow_up and last is None) or _NO_FIELD.search(text) or (not pick and _LIST.search(text)):
             return self.ask_sql(question, phrase)
-        spec = with_named_categories(self.parse(question), question, self.cats)
-        if follow_up:
-            spec = self._same_but_for_the_time(question, spec)
-        spec = without_invented_period(spec, f"{self.history[-1][0]} {question}" if follow_up else question)
+        spec: QuerySpec | None = self.parse(text, follow_up)
+        if limit or pick:
+            spec = self._payments(spec, text, limit, pick, n)
+        elif last is not None:
+            spec = self._same_question(last, spec, text)
+        if spec is None:
+            return self.ask_sql(question, phrase)
+        spec = with_named_categories(spec, text, self.cats)
+        spec = without_invented_period(spec, f"{self.history[-1][0]} {text}" if follow_up else text)
         span = (self.today, self.data_min, self.data_max, self.fy_start)
         try:
-            fits = spec.metric != "other" and not left_out(question, spec, *span)
+            fits = spec.metric != "other" and not left_out(text, spec, *span)
         except ValueError:  # a period that code can't read
             fits = False
         if not fits:
             return self.ask_sql(question, phrase)
         res = run_structured(self.conn, spec, *span)
-        self.history.append((question, json.dumps(asdict(spec)), res.sql))
+        self.history.append((question, spec, res.sql))
         return Answer(question, res.sql, res.table, res.text, 1, "structured", spec)
 
     # ------------------------------------------------------------- free-form fallback
@@ -822,7 +981,7 @@ class Asker:
             msgs += [{"role": "assistant", "content": reply}, {"role": "user", "content": feedback}]
         if result is None:
             raise LLMError(f"Could not build a working query ({error}). Try rephrasing the question.")
-        self.history.append((question, "", sql))
+        self.history.append((question, None, sql))
         text = self.phrase(question, result) if phrase else ""
         return Answer(question, sql, result, text, attempt, "sql")
 
