@@ -22,6 +22,7 @@ All notable changes to this project are documented here. The format follows
   Before, they silently switched to the plainer layout.
 - `fin ask` uses the free-form query, with the SQL shown, for questions its form has no field for, such as weekends,
   dates, exclusions and percentages. Before, it ignored that part of the question.
+- Two payees in the `fin demo` data are spelled two ways, so "Possible duplicates" has something to show.
 - The project moved to [md-aafaque/fintrack](https://github.com/md-aafaque/fintrack); links, package metadata and
   the license holder now say so.
 
