@@ -1,5 +1,7 @@
 # The live demo
 
+**<https://fintrack-live-demo.vercel.app>**
+
 `fin demo --serve` runs the app as a public website that anyone can open with a link. It is read-only,
 needs no key and shows the made-up data from `fin demo`. Your own data is never part of it.
 
@@ -40,19 +42,22 @@ CI builds the image, runs it with a read-only disk, 512 MB of memory and no priv
 Any host that builds a Dockerfile will do. The demo needs no database, disk or secret, and about 55 MB of
 memory. It listens on all interfaces, on the port in `PORT` (8000 if that isn't set).
 
-These steps come from the hosts' documentation of December 2026 and haven't been tried yet.
-
-**Vercel.** Running a container is a beta feature. The free Hobby plan is for personal, non-commercial use.
+**Vercel**, where the demo above runs. Running a container is a beta feature there. The free Hobby plan is for
+personal, non-commercial use.
 
 1. Open [vercel.com/new](https://vercel.com/new), connect GitHub and import the repository.
 2. Choose **Container** as the framework preset.
 3. Add an environment variable `PORT` with the value `8000`, which tells Vercel where the server listens.
-4. Select **Deploy**.
+4. Select **Deploy**. From then on, every merge to `main` updates the website.
+
+The first build takes about a minute and a half. After five minutes without a visitor the server stops, and the next
+visitor waits about 4 seconds. The demo above runs in Mumbai (`bom1`), and only `main` is deployed.
 
 Share the project's short address, `<project>.vercel.app`. The longer address of a single deployment can ask
 visitors to log in to Vercel.
 
 **Render.** A free web service sleeps after 15 minutes without a visitor, and the next one waits about a minute.
+These steps come from its documentation of December 2026 and haven't been tried yet.
 
 1. In the [dashboard](https://dashboard.render.com), select **New > Web Service**, connect GitHub and pick the
    repository.
