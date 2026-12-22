@@ -34,18 +34,20 @@ def _is_password_error(exc: BaseException) -> bool:
     return False
 
 
-def open_pdf(path: Path, password: str | None):
+def open_pdf(path: Path, passwords: list[str]):
+    """Open it with the first password that fits."""
     import pdfplumber
 
-    try:
-        pdf = pdfplumber.open(path, password=password or "")
-        _ = pdf.pages[0].width  # force decryption now rather than mid-extraction
-        return pdf
-    except Exception as exc:  # pdfminer raises several exception types here
-        if _is_password_error(exc):
-            hint = "wrong password" if password else "this PDF is password-protected"
-            raise PasswordRequired(f"{path.name}: {hint}. Pass --password or set FIN_PDF_PASSWORD.") from exc
-        raise StatementError(f"{path.name}: could not open PDF ({exc})") from exc
+    for password in passwords or [""]:
+        try:
+            pdf = pdfplumber.open(path, password=password)
+            _ = pdf.pages[0].width  # force decryption now rather than mid-extraction
+            return pdf
+        except Exception as exc:  # pdfminer raises several exception types here
+            if not _is_password_error(exc):
+                raise StatementError(f"{path.name}: could not open PDF ({exc})") from exc
+    hint = "wrong password" if passwords else "this PDF is password-protected"
+    raise PasswordRequired(f"{path.name}: {hint}. Pass --password or set FIN_PDF_PASSWORD.")
 
 
 def meta_text(pdf) -> str:

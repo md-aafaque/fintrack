@@ -315,8 +315,11 @@ labels live in this folder on this PC only; if `reports_dir` points at a synced 
 report PDFs leave it. Avoid a work or university OneDrive for this: the organisation can access it,
 and it may be closed when you leave. Because nothing raw is in the cloud, back up `data\` and
 `statements\` yourself now and then (e.g. to a USB drive).
-Password-protected PDFs: use `fin import --password ...`, set `FIN_PDF_PASSWORD`, or type it
-when asked. Passwords are never stored.
+
+**Password-protected PDFs:** use `fin import --password ...`, type it when asked, or set the environment
+variable `FIN_PDF_PASSWORD`. If your bank and your card use different ones, add variables that start the
+same, such as `FIN_PDF_PASSWORD_CARD`: fintrack tries them all. It never stores a password itself, but
+Windows does if you set the variable for your account (`setx FIN_PDF_PASSWORD ...`).
 
 ## Configuration (`config.toml`)
 
