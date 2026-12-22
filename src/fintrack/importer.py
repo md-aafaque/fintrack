@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from .ledger import (
     save_ledger,
     statement_frame,
 )
+from .locking import data_lock
 from .parsing import SUPPORTED_SUFFIXES, ParsedStatement, StatementError, parse_statement
 from .reconcile import balance_gaps
 from .util import account_label, is_card, now_iso, sha256_file
@@ -88,11 +90,9 @@ def find_account(ledger: pd.DataFrame, stmt: ParsedStatement) -> str:
 def run_import(cfg: Config, paths: list[Path], *, password: str | None = None, account: str | None = None,
                force: bool = False, dry_run: bool = False, from_inbox: bool = False
                ) -> tuple[list[FileResult], pd.DataFrame]:
-    ledger = load_ledger(cfg)
-    imports = load_imports(cfg)
-    known = dict(zip(imports["sha256"], imports["archived_as"]))
     results: list[FileResult] = []
-    parsed: list[tuple[Path, ParsedStatement]] = []
+    files: list[tuple[Path, str, ParsedStatement | None]] = []  # None: imported before
+    known = set() if force else set(load_imports(cfg)["sha256"])
     seen: set[str] = set()
 
     for p in paths:
@@ -104,27 +104,41 @@ def run_import(cfg: Config, paths: list[Path], *, password: str | None = None, a
         if digest in seen:
             continue
         seen.add(digest)
-        if digest in known and not force:
-            msg = "already imported"
-            archived = cfg.root / known[digest]
-            if from_inbox and not dry_run and archived.exists():
-                p.unlink()
-                msg += " - identical copy removed from inbox"
-            results.append(FileResult(p, "skipped", msg))
-            continue
         try:
-            stmt = parse_statement(p, password, cfg.default_bank, cfg.default_account, card=is_card((account or "").upper()))
+            stmt = None if digest in known else parse_statement(
+                p, password, cfg.default_bank, cfg.default_account, card=is_card((account or "").upper()))
         except StatementError as exc:
             results.append(FileResult(p, "failed", str(exc)))
             continue
-        parsed.append((p, stmt))
+        files.append((p, digest, stmt))
+
+    # reading the files took a while, so what is there is only looked up now
+    with nullcontext() if dry_run else data_lock(cfg):
+        return _add(cfg, files, results, account, force, dry_run, from_inbox)
+
+
+def _add(cfg: Config, files: list[tuple[Path, str, ParsedStatement | None]], results: list[FileResult],
+         account: str | None, force: bool, dry_run: bool, from_inbox: bool) -> tuple[list[FileResult], pd.DataFrame]:
+    ledger = load_ledger(cfg)
+    imports = load_imports(cfg)
+    known = {} if force else dict(zip(imports["sha256"], imports["archived_as"]))
+    parsed: list[tuple[Path, str, ParsedStatement]] = []
+    for p, digest, stmt in files:
+        if stmt is not None and digest not in known:
+            parsed.append((p, digest, stmt))
+            continue
+        msg = "already imported"
+        if from_inbox and not dry_run and digest in known and (cfg.root / known[digest]).exists():
+            p.unlink(missing_ok=True)
+            msg += " - identical copy removed from inbox"
+        results.append(FileResult(p, "skipped", msg))
 
     # oldest first, but files without an account number last: they are matched with the others
-    parsed.sort(key=lambda x: (not x[1].account_known, x[1].period_start, x[1].period_end))
+    parsed.sort(key=lambda x: (not x[2].account_known, x[2].period_start, x[2].period_end))
     complete = {r.archived_as: r.period_end for r in imports.itertuples(index=False) if r.verified == "yes"}
     new_log: list[dict] = []
     moves: list[tuple[Path, Path]] = []
-    for p, stmt in parsed:
+    for p, digest, stmt in parsed:
         acct = (account or find_account(ledger, stmt)).upper()
         res = FileResult(p, "imported", stmt=stmt, account=acct, warnings=list(stmt.warnings))
         if not account and acct != stmt.account:
@@ -155,7 +169,7 @@ def run_import(cfg: Config, paths: list[Path], *, password: str | None = None, a
         if dry_run:
             res.status = "dry-run"
         new_log.append({
-            "sha256": sha256_file(p), "file_name": p.name, "archived_as": rel.as_posix(), "account": acct,
+            "sha256": digest, "file_name": p.name, "archived_as": rel.as_posix(), "account": acct,
             "period_start": stmt.period_start.isoformat(), "period_end": stmt.period_end.isoformat(),
             "rows": str(len(stmt.txns)), "added": str(mr.added), "duplicates": str(mr.duplicates),
             "opening_balance": "" if stmt.opening_balance is None else f"{stmt.opening_balance / 100:.2f}",

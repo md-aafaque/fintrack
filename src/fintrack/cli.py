@@ -24,14 +24,15 @@ from . import analytics as an
 from .categorize import (
     UNCATEGORIZED,
     Category,
-    categorize_ledger,
     default_categories_frame,
     default_rules_frame,
     llm_queue,
     load_categories,
     load_merchants,
     load_overrides,
+    recategorize,
     review_queue,
+    save_ai_labels,
     save_merchants,
     save_overrides,
     suggest_with_llm,
@@ -44,8 +45,9 @@ from .categorize import (
 from .config import CONFIG_NAME, Config, find_root, load_config
 from .defaults import DEFAULT_CONFIG_TOML
 from .importer import expand, inbox_files, run_import
-from .ledger import load_imports, load_ledger, save_ledger
+from .ledger import load_imports, load_ledger
 from .llm import LLMError, LLMUnavailable, Ollama, find_ollama, install_hint, ollama_incomplete
+from .locking import data_lock
 from .narration import name_key
 from .parsing import StatementError
 from .printing import PrintError
@@ -117,8 +119,7 @@ def _need_data(ledger: pd.DataFrame, con: Console) -> bool:
 
 def _llm_label(cfg: Config, con: Console, ledger: pd.DataFrame, retry: bool = False) -> pd.DataFrame:
     """Ask the local model about merchants nobody has labelled yet; saves after every batch."""
-    merchants = load_merchants(cfg)
-    queue = llm_queue(ledger, merchants, retry=retry)
+    queue = llm_queue(ledger, load_merchants(cfg), retry=retry)
     if queue.empty:
         return ledger
     client = Ollama(cfg.llm)
@@ -130,12 +131,12 @@ def _llm_label(cfg: Config, con: Console, ledger: pd.DataFrame, retry: bool = Fa
         con.print(f"  {len(queue)} merchant(s) stay with rules/heuristics for now; run [bold]fin categorize[/] later.")
         return ledger
     cats, _ = load_categories(cfg)
-    state = {"merchants": merchants, "n": 0}
+    labelled = 0
 
     def on_batch(entries, done, total):
-        state["merchants"] = upsert_merchants(state["merchants"], entries)
-        save_merchants(cfg, state["merchants"])
-        state["n"] += len(entries)
+        nonlocal labelled
+        save_ai_labels(cfg, entries)
+        labelled += len(entries)
         progress.update(task, completed=done)
 
     with Progress(TextColumn("{task.description}"), BarColumn(), TextColumn("{task.completed}/{task.total}"),
@@ -145,9 +146,8 @@ def _llm_label(cfg: Config, con: Console, ledger: pd.DataFrame, retry: bool = Fa
             suggest_with_llm(client, cats, queue, cfg.llm.batch_size, on_batch=on_batch)
         except LLMError as exc:
             con.print(f"[yellow]The local AI stopped early:[/] {exc}")
-    ledger, _ = categorize_ledger(cfg, ledger)
-    save_ledger(cfg, ledger)
-    con.print(f"Local AI labelled {state['n']} of {len(queue)} new merchant(s) "
+    ledger, _ = recategorize(cfg)
+    con.print(f"Local AI labelled {labelled} of {len(queue)} new merchant(s) "
               f"(saved in {cfg.merchants_csv.name}; review with [bold]fin review[/]).")
     return ledger
 
@@ -277,10 +277,9 @@ def cmd_categorize(cfg: Config, args, con: Console) -> int:
         con.print(f"[yellow]{w}[/]")
     if not _need_data(ledger, con):
         return 0
-    ledger, rule_warnings = categorize_ledger(cfg, ledger)
+    ledger, rule_warnings = recategorize(cfg)
     for w in rule_warnings:
         con.print(f"[yellow]{w}[/]")
-    save_ledger(cfg, ledger)
     if not args.no_llm:
         ledger = _llm_label(cfg, con, ledger, retry=args.retry_llm)
     counts = ledger["category_source"].value_counts()
@@ -294,8 +293,7 @@ def cmd_review(cfg: Config, args, con: Console) -> int:
     ledger, _, cats, _ = _load(cfg)
     if not _need_data(ledger, con):
         return 0
-    merchants = load_merchants(cfg)
-    queue = review_queue(ledger, merchants, args.limit)
+    queue = review_queue(ledger, load_merchants(cfg), args.limit)
     if queue.empty:
         con.print("Nothing needs review - every merchant has a confident label.")
         return 0
@@ -339,9 +337,9 @@ def cmd_review(cfg: Config, args, con: Console) -> int:
                         "confidence": "1.00", "example": rows["narration"].iat[0][:90]})
         con.print(f"   -> {cat}")
     if entries:
-        save_merchants(cfg, upsert_merchants(merchants, entries))
-        ledger, _ = categorize_ledger(cfg, ledger)
-        save_ledger(cfg, ledger)
+        with data_lock(cfg):
+            save_merchants(cfg, upsert_merchants(load_merchants(cfg), entries))
+            recategorize(cfg)
         con.print(f"Saved {len(entries)} label(s). They apply to past and future statements.")
     return 0
 
@@ -364,9 +362,9 @@ def cmd_label(cfg: Config, args, con: Console) -> int:
         return 1
     entries = [{"key": k, "name": names[k], "category": category, "source": "user", "confidence": "1.00",
                 "example": ledger.loc[ledger["counterparty_key"] == k, "narration"].iat[0][:90]} for k in matches]
-    save_merchants(cfg, upsert_merchants(load_merchants(cfg), entries))
-    ledger, _ = categorize_ledger(cfg, ledger)
-    save_ledger(cfg, ledger)
+    with data_lock(cfg):
+        save_merchants(cfg, upsert_merchants(load_merchants(cfg), entries))
+        ledger, _ = recategorize(cfg)
     n = int(ledger["counterparty_key"].isin(matches).sum())
     con.print(f"Labelled {', '.join(names[k] for k in matches)} as [bold]{category}[/] ({n} transaction(s)).")
     return 0
@@ -384,13 +382,13 @@ def cmd_set(cfg: Config, args, con: Console) -> int:
         return 1
     category = _resolve_category(args.category, cats)
     tid = hits["txn_id"].iat[0]
-    ov = load_overrides(cfg)
-    ov = ov[ov["txn_id"] != tid]
-    ov = pd.concat([ov, pd.DataFrame([{"txn_id": tid, "category": category, "note": args.note or ""}])],
-                   ignore_index=True)
-    save_overrides(cfg, ov)
-    ledger, _ = categorize_ledger(cfg, ledger)
-    save_ledger(cfg, ledger)
+    with data_lock(cfg):
+        ov = load_overrides(cfg)
+        ov = ov[ov["txn_id"] != tid]
+        ov = pd.concat([ov, pd.DataFrame([{"txn_id": tid, "category": category, "note": args.note or ""}])],
+                       ignore_index=True)
+        save_overrides(cfg, ov)
+        recategorize(cfg)
     t = hits.iloc[0]
     con.print(f"{t['date']} {t['narration'][:50]} -> [bold]{category}[/]")
     return 0
