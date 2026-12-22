@@ -232,6 +232,9 @@ def save_imports(cfg: Config, df: pd.DataFrame) -> None:
 
 
 def archive_path(cfg: Config, stmt: ParsedStatement, account: str, src: Path) -> Path:
+    here = src.resolve()
+    if here.is_relative_to(cfg.archive_dir.resolve()) and not here.is_relative_to(cfg.inbox_dir.resolve()):
+        return here  # an original, imported again from where it is kept
     start, end = stmt.period_start, stmt.period_end
     folder = cfg.archive_dir / account / str(start.year)
     name = f"{start:%Y-%m-%d} to {end:%Y-%m-%d} - {src.stem}{src.suffix.lower()}"

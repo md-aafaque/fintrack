@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- **The monthly report by itself**: after `fin schedule on`, your computer imports the inbox once a day and makes last
+  month's report as soon as every account has its statement, or on the 20th without the ones that didn't come. It makes
+  the report again when a late statement or a new label changes it. Uses Task Scheduler, launchd or systemd, and needs
+  no administrator rights.
+- Every environment variable that starts with `FIN_PDF_PASSWORD` is tried on a locked PDF, because your bank and your
+  card may use different passwords.
 - **Credit cards**: statements of HDFC (CSV, Excel, both PDF layouts), ICICI (CSV, PDF), Axis (PDF) and SBI Card (PDF).
   Each is checked against its own totals and refused if it doesn't add up. A bill paid from one of your accounts no longer
   counts as spending when the card's statement shows the payment, because its purchases do. Built from public descriptions
@@ -23,6 +29,14 @@ All notable changes to this project are documented here. The format follows
 - ATM cash, bank charges and interest get their category even if no rule in `rules.csv` knows them.
 
 ### Fixed
+- A statement that you imported while the AI was labelling payees counted as imported, but its transactions were gone
+  when the AI finished. A payee that you labelled in the meantime lost its label. Now the app, commands and the AI can
+  change the data at the same time.
+- `fin check` said "All good" after that had happened. Now it shows the days as a missing statement, like the app does,
+  and importing the file again (from `statements\`, for example) brings the transactions back.
+- Undo in the app also removed the labels that the AI had added since then.
+- The commands left out words in square brackets, such as the `[oct]` of `statement [oct].pdf`, and turned a `:tea:` in
+  a narration into a picture.
 - "Missing statement" also appeared for days on which nothing happened, between two files that don't print their period
   (such as HDFC's Delimited file). Now it only appears if the balance doesn't carry on.
 - The data health said "Verified" even if a statement without balances had been imported. Now it says which account has a
