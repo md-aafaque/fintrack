@@ -1,4 +1,5 @@
 import json
+import random
 import sqlite3
 import threading
 from datetime import date
@@ -7,8 +8,9 @@ import pandas as pd
 import pytest
 
 from fintrack import analytics as an
-from fintrack.ask import (_EXAMPLES, Asker, QuerySpec, build_db, build_sql, display_frame, extract_sql, left_out,
-                          resolve_period, run_sql, run_structured, with_named_categories, without_invented_period)
+from fintrack.ask import (_EXAMPLES, COMPARE, GROUPS, METRICS, PERIOD_WORDS, Asker, QuerySpec, build_db, build_sql,
+                          display_frame, extract_sql, left_out, resolve_period, run_sql, run_structured,
+                          with_named_categories, without_invented_period)
 from fintrack.categorize import load_categories
 from fintrack.ledger import load_ledger
 
@@ -335,10 +337,35 @@ def test_questions_the_form_answers_stay_with_the_form(edf, cats, question, form
     ("How did Q3 2026 compare with Q2?", {"period": "2026-07,2026-06"}),  # months, not quarters
     ("Which 3 categories did I spend the least on?", {"group_by": "category", "top": 3}),
     ("What did I spend in the summer of 2026?", {"period": "2026-summer"}),
+    ("What did I spend in January, May and June 2026?", {"period": "2026-01,2026-05,2026-06"}),  # no more than two
 ])
 def test_a_form_that_leaves_something_out_is_not_used(edf, cats, question, form):
     llm = ScriptedLLM([spec(**form), "```sql\nSELECT COUNT(*) AS n FROM txns\n```"])
     assert Asker(llm, edf, cats, TODAY).ask(question, phrase=False).mode == "sql"
+
+
+def test_any_form_the_model_can_fill_in_gets_an_answer(edf, cats):
+    """The schema limits the shape of a form, not its sense: the same period twice, a savings rate without income..."""
+    rnd = random.Random(7)
+    periods = [*PERIOD_WORDS, "2026-10", "2025-05", "2026", "2030", "FY2026-27-Q1", "2026-Q2", "2026-10-03", "2026-13",
+               "2026-03..2026-01", "last-99-months", "last-0-days", "0001", "9999", "next month", "", ","]
+
+    class AnyForm:
+        def chat(self, messages, schema=None, **_):
+            if schema is None:
+                return "```sql\nSELECT COUNT(*) AS n FROM txns\n```"
+            return json.dumps(spec(
+                metric=rnd.choice([*METRICS, "balance", "other"]), also=rnd.choice(["none", *METRICS]),
+                period=",".join(rnd.choices(periods, k=rnd.choice([1, 1, 2, 3]))), compare=rnd.choice(["none", *COMPARE]),
+                group_by=rnd.choice(["none", *GROUPS]), categories=rnd.sample(list(cats), rnd.choice([0, 0, 1, 2])),
+                payees=rnd.sample(["UBER", "O'BRIEN", "%", "FOOD", "", "NOBODY"], rnd.choice([0, 0, 1, 2])),
+                top=rnd.choice([0, 0, 1, 500, -2])))
+
+    asker = Asker(AnyForm(), edf, cats, TODAY)
+    for _ in range(400):
+        ans = asker.ask(rnd.choice(["How much?", "What did I spend this year or last month?", "and in September?"]), phrase=False)
+        display_frame(ans.result)
+        assert "nan" not in ans.text and "None" not in ans.text, ans
 
 
 # --------------------------------------------------------------------------- free-form fallback
