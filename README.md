@@ -175,6 +175,7 @@ Periods you can use anywhere: `2026-10`, `oct-2026`, `2026-Q3` (Jul–Sep), `202
 | `fin check` | Integrity check: duplicates, missing statements, balance continuity |
 | `fin categorize` | Re-apply rules and labels after you edit the CSV files |
 | `fin doctor` | Check installation, fonts, the browser that prints PDFs and the local AI |
+| `fin demo` | A sample project with made-up data. `--serve` runs it as a [public, read-only website](docs/live-demo.md) |
 
 ## How it stays correct
 
@@ -319,6 +320,7 @@ Python 3.11+, `src/fintrack/`:
 | `dashboard.py`, `printing.py` | the overview payload shared by app and PDF; PDF printing through Edge/Chrome/Chromium |
 | `server.py`, `web/` | local HTTP API (token, host check, CSP) and the single-page app (`core.js`: API, pickers, side panel, palette, routing; `views.js`: screens; `charts.js`, `overview.js`: charts and the overview shared with the PDF) |
 | `demo.py` | synthetic statements in every format (also the test fixtures) |
+| `live_demo.py`, `Dockerfile` | the [live demo](docs/live-demo.md): a public, read-only website that serves nothing but the made-up data |
 | `evals/` (repo root) | measures `fin ask` against a text-to-SQL baseline |
 
 Run tests with `"%LOCALAPPDATA%\fintrack\venv\Scripts\python.exe" -m pytest` on Windows and
