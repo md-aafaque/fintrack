@@ -9,10 +9,11 @@ import pytest
 
 from fintrack import analytics as an
 from fintrack.ask import (_EXAMPLES, COMPARE, GROUPS, METRICS, PERIOD_WORDS, Asker, QuerySpec, build_db, build_sql,
-                          display_frame, extract_sql, left_out, read_payments, resolve_period, run_sql, run_structured,
-                          with_named_categories, without_invented_period)
+                          display_frame, extract_sql, in_words, left_out, read_payments, resolve_period, run_sql,
+                          run_structured, with_named_categories, without_invented_period)
 from fintrack.categorize import load_categories
 from fintrack.ledger import load_ledger
+from fintrack.util import fmt_inr
 
 TODAY = date(2026, 11, 16)
 
@@ -483,17 +484,28 @@ def test_extract_sql(reply):
     assert extract_sql(reply).lower() == "select 1 as x"
 
 
-def test_fallback_retries_bad_sql_and_phrases_from_results(edf, cats):
+def test_fallback_retries_bad_sql(edf, cats):
     llm = ScriptedLLM([
         spec(metric="other"),
         "```sql\nSELECT nonsense FROM nowhere\n```",
         "```sql\nSELECT ROUND(AVG(debit)) AS avg_order FROM txns WHERE UPPER(narration) LIKE '%SWIGGY%'\n```",
-        "Your average Swiggy order is \u20b9450.",
     ])
     ans = Asker(llm, edf, cats, TODAY).ask("What's my average Swiggy order size on rainy days?")
     assert ans.mode == "sql" and ans.attempts == 2
     assert "failed" in llm.messages[2][-1]["content"]  # the error was fed back to the model
-    assert ans.text.startswith("Your average")
+    assert ans.text == f"Avg order: {fmt_inr(ans.result.iat[0, 0])}."  # by code: the model isn't asked again
+
+
+@pytest.mark.parametrize("columns, text", [
+    ({"total_spent": [42505.0]}, "Total spent: \u20b942,505."),
+    ({"date": ["2026-10-03"], "total_spent": [24451.0]}, "Date: 3 Oct 2026; total spent: \u20b924,451."),
+    ({"days_without_spending": [3]}, "Days without spending: 3."),
+    ({"SUM(debit)": [120.0]}, "Result: \u20b9120."),
+    ({"day": ["2026-02-31"], "ref": ["a-b-c"]}, "Day: 2026-02-31; ref: a-b-c."),
+    ({"payee": ["UBER INDIA", "RAPIDO"], "paid": [467.0, 90.0]}, "2 results:"),
+])
+def test_free_form_results_in_words(columns, text):
+    assert in_words(pd.DataFrame(columns)) == text
 
 
 def test_display_frame_formats_money_not_counts():

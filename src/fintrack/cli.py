@@ -515,7 +515,7 @@ def cmd_ask(cfg: Config, args, con: Console) -> int:
             ans = asker.ask(question, phrase=not args.no_summary)
         if ans.text:
             con.print(f"\n{ans.text}\n")
-        if not ans.result.empty and len(ans.result) * len(ans.result.columns) > 1:
+        if not ans.result.empty and (len(ans.result) * len(ans.result.columns) > 1 or not ans.text):
             shown = display_frame(ans.result).head(30)
             t = Table(box=box.SIMPLE_HEAD, show_edge=False)
             for col in shown.columns:
