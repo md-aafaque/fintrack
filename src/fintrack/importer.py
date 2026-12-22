@@ -25,7 +25,7 @@ from .ledger import (
 )
 from .locking import data_lock
 from .parsing import SUPPORTED_SUFFIXES, ParsedStatement, StatementError, parse_statement
-from .reconcile import balance_gaps
+from .reconcile import balance_gaps, really_imported
 from .util import account_label, is_card, now_iso, sha256_file
 
 
@@ -92,7 +92,7 @@ def run_import(cfg: Config, paths: list[Path], *, password: str | None = None, a
                ) -> tuple[list[FileResult], pd.DataFrame]:
     results: list[FileResult] = []
     files: list[tuple[Path, str, ParsedStatement | None]] = []  # None: imported before
-    known = set() if force else set(load_imports(cfg)["sha256"])
+    known = set() if force else set(really_imported(load_ledger(cfg), load_imports(cfg))["sha256"])
     seen: set[str] = set()
 
     for p in paths:
@@ -121,7 +121,8 @@ def _add(cfg: Config, files: list[tuple[Path, str, ParsedStatement | None]], res
          account: str | None, force: bool, dry_run: bool, from_inbox: bool) -> tuple[list[FileResult], pd.DataFrame]:
     ledger = load_ledger(cfg)
     imports = load_imports(cfg)
-    known = {} if force else dict(zip(imports["sha256"], imports["archived_as"]))
+    there = really_imported(ledger, imports)
+    known = {} if force else dict(zip(there["sha256"], there["archived_as"]))
     parsed: list[tuple[Path, str, ParsedStatement]] = []
     for p, digest, stmt in files:
         if stmt is not None and digest not in known:

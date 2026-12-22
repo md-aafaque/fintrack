@@ -67,10 +67,17 @@ def merge_intervals(intervals: list[tuple[date, date]]) -> list[tuple[date, date
     return out
 
 
+def really_imported(df: pd.DataFrame, imports: pd.DataFrame) -> pd.DataFrame:
+    """The imports without the files whose transactions are gone. Up to version 0.3.0, that happened to a file that was
+    imported while the AI was labelling payees; it can also be an old backup of the ledger."""
+    nothing_new = imports["added"].isin(["", "0"])
+    return imports[nothing_new | imports["archived_as"].isin(set(df["source_file"]))]
+
+
 def coverage(df: pd.DataFrame, imports: pd.DataFrame) -> dict[str, list[tuple[date, date]]]:
     """Date ranges covered by imported statements, per account."""
     spans: dict[str, list[tuple[date, date]]] = {}
-    for row in imports.itertuples(index=False):
+    for row in really_imported(df, imports).itertuples(index=False):
         s, e = parse_date(row.period_start), parse_date(row.period_end)
         if s and e and row.account:
             spans.setdefault(row.account, []).append((s, e))
@@ -84,13 +91,29 @@ def _paise(text: str) -> int | None:
     return round(float(text) * 100) if text else None
 
 
+def _uncovered(start: date, end: date, spans: list[tuple[date, date]]) -> list[tuple[date, date]]:
+    out = []
+    for s, e in spans:
+        if s <= end and e >= start:
+            if s > start:
+                out.append((start, s - timedelta(days=1)))
+            start = e + timedelta(days=1)
+    return out + ([(start, end)] if start <= end else [])
+
+
 def missing_statements(df: pd.DataFrame, imports: pd.DataFrame) -> list[tuple[str, date, date]]:
     """Days between two statements that no file covers: (account, first day, last day). Not if the later statement starts
     with the balance that the earlier one ended with, because then there was no transaction on those days: some files
-    don't print their period, only their transactions."""
+    don't print their period, only their transactions. Also the days of a file whose transactions are gone."""
+    there = really_imported(df, imports)
+    gone = imports.drop(there.index)
+    covered = coverage(df, imports)
     found = []
-    for acct, spans in coverage(df, imports).items():
-        rows = imports[imports["account"] == acct]
+    for acct in sorted({*covered, *gone["account"]}):
+        spans = covered.get(acct, [])
+        missing = [days for r in gone[gone["account"] == acct].itertuples(index=False)
+                   if (s := parse_date(r.period_start)) and (e := parse_date(r.period_end)) for days in _uncovered(s, e, spans)]
+        rows = there[there["account"] == acct]
         for (_, end), (start, _) in zip(spans, spans[1:]):
             before = [_paise(x) for x in rows.loc[rows["period_end"] == end.isoformat(), "closing_balance"]]
             after = [_paise(x) for x in rows.loc[rows["period_start"] == start.isoformat(), "opening_balance"]]
@@ -98,7 +121,8 @@ def missing_statements(df: pd.DataFrame, imports: pd.DataFrame) -> list[tuple[st
             if not pairs and is_card(acct):
                 continue  # a card's file without totals says nothing about the days around it
             if not any(abs(a - b) <= 50 for a, b in pairs):  # HDFC rounds what is due on a card to whole rupees
-                found.append((acct, end + timedelta(days=1), start - timedelta(days=1)))
+                missing.append((end + timedelta(days=1), start - timedelta(days=1)))
+        found += [(acct, a, b) for a, b in merge_intervals(missing)]
     return found
 
 
