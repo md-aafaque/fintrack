@@ -95,3 +95,13 @@ def test_partial_day_then_full_day(project, tmp_path):
     led = load_ledger(project).sort_values(["date", "day_seq"])
     assert list(led["narration"]) == [n for _, n, _ in day]
     assert balance_gaps(led) == []
+
+
+def test_a_row_without_a_balance_is_not_a_gap(project, tmp_path):
+    path = tmp_path / "a.csv"
+    path.write_text("Account No.,XXXXXX5555\nDate,Description,Debit,Credit,Balance\n01-05-2025,UPI/A/1/UPI,100.00,,900.00\n"
+                    "02-05-2025,UPI/B/2/UPI,50.00,,\n03-05-2025,UPI/C/3/UPI,,25.00,875.00", encoding="utf-8")
+    assert run_import(project, [path])[0][0].status == "imported"
+    led = load_ledger(project)
+    assert balance_gaps(led) == []
+    assert len(balance_gaps(led[led["debit"] != 50])) == 1  # without that row, there is one
