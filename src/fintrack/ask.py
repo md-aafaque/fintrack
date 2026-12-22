@@ -1,11 +1,10 @@
 """Ask questions in plain English.
 
-Reliability first. A small local model is good at *understanding* a question but unreliable at
-writing SQL (in testing, qwen2.5:3b wrote wrong-but-valid SQL for ~40% of questions, e.g. a
-missing filter that turned "Uber vs Rapido" into everything). So the model only fills in a small
-structured query - metric, period, comparison, grouping, categories, payees - whose JSON schema it
-cannot violate. Deterministic code then resolves "last month" / "FY2025-26" into dates, builds the
-SQL, runs like-for-like comparisons and writes the answer sentence from the real numbers.
+Reliability first. A small local model is better at *understanding* a question than at writing
+correct SQL. So the model only fills in a small structured query - metric, period, comparison,
+grouping, categories, payees - whose JSON schema it cannot violate. Deterministic code then
+resolves "last month" / "FY2025-26" into dates, builds the SQL, runs like-for-like comparisons and
+writes the answer sentence from the real numbers. evals/ measures how well this works.
 
 Questions the form cannot express fall back to model-written SQL, clearly labelled, with the SQL
 shown. Everything runs on a read-only in-memory SQLite copy (an authorizer blocks all but SELECT).
@@ -575,8 +574,11 @@ class Asker:
         return Answer(question, res.sql, res.table, res.text, 1, "structured", spec)
 
     # ------------------------------------------------------------- free-form fallback
+    def _sql_messages(self, question: str) -> list[dict]:
+        return [{"role": "system", "content": _SQL_SYSTEM.format(**self.ctx)}, {"role": "user", "content": question}]
+
     def ask_sql(self, question: str, phrase: bool = True) -> Answer:
-        msgs = [{"role": "system", "content": _SQL_SYSTEM.format(**self.ctx)}, {"role": "user", "content": question}]
+        msgs = self._sql_messages(question)
         error, result, sql = "", None, ""
         for attempt in range(1, 4):
             # a retry at temperature 0 would just replay the same mistake
