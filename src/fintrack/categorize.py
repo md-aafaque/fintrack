@@ -37,6 +37,7 @@ from .defaults import (
     DEFAULT_ICONS,
     DEFAULT_RULES,
 )
+from .locking import data_lock
 from .narration import looks_like_person
 from .util import RUPEE, fmt_inr, is_card, norm_space, now_iso, read_csv_str, write_csv_atomic
 
@@ -352,6 +353,17 @@ def categorize_ledger(cfg: Config, df: pd.DataFrame) -> tuple[pd.DataFrame, list
     return engine.apply(df), warnings
 
 
+def recategorize(cfg: Config, ledger: pd.DataFrame | None = None) -> tuple[pd.DataFrame, list[str]]:
+    """Apply the rules and labels to every transaction and save the result.
+    ledger: only if you have loaded it in the same data_lock()."""
+    from .ledger import load_ledger, save_ledger
+
+    with data_lock(cfg):
+        ledger, warnings = categorize_ledger(cfg, load_ledger(cfg) if ledger is None else ledger)
+        save_ledger(cfg, ledger)
+    return ledger, warnings
+
+
 # --------------------------------------------------------------------------- LLM assist
 
 def llm_queue(df: pd.DataFrame, merchants: pd.DataFrame, retry: bool = False) -> pd.DataFrame:
@@ -454,15 +466,22 @@ def suggest_with_llm(client, cats: dict[str, Category], queue: pd.DataFrame, bat
     return out
 
 
-def run_ai_labelling(cfg: Config, ledger: pd.DataFrame, retry: bool = False,
-                     on_progress: Callable[[int, int], None] | None = None) -> dict:
+def save_ai_labels(cfg: Config, entries: list[dict]) -> None:
+    """Add the model's labels to the files as they are now: while it was thinking, you may have imported a statement,
+    labelled a payee yourself or renamed a category."""
+    with data_lock(cfg):
+        cats, _ = load_categories(cfg)
+        save_merchants(cfg, upsert_merchants(load_merchants(cfg), [e for e in entries if e["category"] in cats]))
+
+
+def run_ai_labelling(cfg: Config, retry: bool = False, on_progress: Callable[[int, int], None] | None = None) -> dict:
     """Label not-yet-asked payees with the local model, saving after every batch.
-    Returns {"labelled", "total", "error", "ledger"}."""
+    Returns {"labelled", "total", "error"}."""
+    from .ledger import load_ledger
     from .llm import LLMError, LLMUnavailable, Ollama
 
-    merchants = load_merchants(cfg)
-    queue = llm_queue(ledger, merchants, retry=retry)
-    out = {"labelled": 0, "total": int(len(queue)), "error": None, "ledger": ledger}
+    queue = llm_queue(load_ledger(cfg), load_merchants(cfg), retry=retry)
+    out = {"labelled": 0, "total": int(len(queue)), "error": None}
     if queue.empty:
         return out
     client = Ollama(cfg.llm)
@@ -472,11 +491,9 @@ def run_ai_labelling(cfg: Config, ledger: pd.DataFrame, retry: bool = False,
         out["error"] = str(exc)
         return out
     cats, _ = load_categories(cfg)
-    state = {"m": merchants}
 
     def on_batch(entries, done, total):
-        state["m"] = upsert_merchants(state["m"], entries)
-        save_merchants(cfg, state["m"])
+        save_ai_labels(cfg, entries)
         out["labelled"] += len(entries)
         if on_progress:
             on_progress(done, total)
@@ -485,11 +502,7 @@ def run_ai_labelling(cfg: Config, ledger: pd.DataFrame, retry: bool = False,
         suggest_with_llm(client, cats, queue, cfg.llm.batch_size, on_batch=on_batch)
     except LLMError as exc:
         out["error"] = str(exc)
-    from .ledger import save_ledger
-
-    ledger, _ = categorize_ledger(cfg, ledger)
-    save_ledger(cfg, ledger)
-    out["ledger"] = ledger
+    recategorize(cfg)
     return out
 
 
