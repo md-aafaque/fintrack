@@ -235,20 +235,21 @@ class Comparison:
     ly_label: str
 
 
-def _window(p: Period, offset_start: int, offset_end: int) -> tuple[date, date]:
-    s = p.start + timedelta(days=offset_start)
-    e = min(p.start + timedelta(days=offset_end), p.end)
+def matching_window(p: Period, start: date, end: date, earlier: Period) -> tuple[date, date]:
+    """The part of an earlier period to compare with start..end of p: the same days if p is still running, and
+    everything up to its end if p is finished (all 31 days of August for a full September)."""
+    s = earlier.start + timedelta(days=(start - p.start).days)
+    e = earlier.end if end == p.end else min(earlier.start + timedelta(days=(end - p.start).days), earlier.end)
     return s, e
 
 
 def compare(edf: pd.DataFrame, period: Period, data_start: date, data_end: date) -> Comparison:
     start, end = max(period.start, data_start), min(period.end, data_end)
     partial = (start, end) != (period.start, period.end)
-    off_s, off_e = (start - period.start).days, (end - period.start).days
     cur = summarize(edf, start, end)
 
     def maybe(p: Period) -> tuple[Summary | None, str]:
-        s, e = _window(p, off_s, off_e)
+        s, e = matching_window(period, start, end, p)
         if s > e or s < data_start or e > data_end:
             return None, p.short
         if not partial:
@@ -481,13 +482,12 @@ def insights(cmp: Comparison, edf: pd.DataFrame, rec: pd.DataFrame, budgets: pd.
             out.append(f"Biggest category: {top} at {fmt_inr(amt)} ({amt / cur.spend * 100:.0f}% of spending).")
 
     # spikes vs the average of the previous three like-for-like windows
-    off_s, off_e = (cmp.start - cmp.period.start).days, (cmp.end - cmp.period.start).days
     data_start = date.fromisoformat(edf["date"].min())
     history = []
     p = cmp.period
     for _ in range(3):
         p = p.prev()
-        ws, we = _window(p, off_s, off_e)
+        ws, we = matching_window(cmp.period, cmp.start, cmp.end, p)
         if ws < data_start:
             break
         history.append(summarize(edf, ws, we).by_category)

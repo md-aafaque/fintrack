@@ -62,6 +62,15 @@ def test_like_for_like_partial_period(edf):
     assert (cmp.ly.start, cmp.ly.end) == (date(2025, 10, 1), date(2025, 10, 15))
 
 
+@pytest.mark.parametrize("spec", ["2026-09", "2026-02", "2026-Q1"])
+def test_finished_period_is_compared_with_the_whole_earlier_one(edf, spec):
+    # September has 30 days and August 31: the 31st used to be left out of "August"
+    p = an.parse_period(spec, TODAY)
+    cmp = an.compare(edf, p, date(2025, 4, 1), date(2026, 10, 31))
+    before = p.prev()
+    assert (cmp.prev.start, cmp.prev.end) == (before.start, before.end) and cmp.prev_label == before.short
+
+
 def test_totals_are_consistent(edf):
     s = an.summarize(edf, date(2025, 4, 1), date(2026, 3, 31))
     assert s.money_in - s.money_out == pytest.approx(

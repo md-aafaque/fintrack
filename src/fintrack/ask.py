@@ -327,8 +327,7 @@ def run_structured(conn: sqlite3.Connection, q: QuerySpec, today: date, data_min
     note = ""
     if q.compare != "none" and q.group_by not in ("month", "year") and p.label != "all your data":
         base = p.prev() if q.compare == "previous_period" or p.kind in ("year", "fy") else p.last_year()
-        ws = base.start + timedelta(days=(start - p.start).days)
-        we = min(base.start + timedelta(days=(end - p.start).days), base.end)
+        ws, we = an.matching_window(p, start, end, base)
         if ws < data_min <= we:
             shift = (data_min - ws).days
             ws, start, partial = data_min, start + timedelta(days=shift), True
