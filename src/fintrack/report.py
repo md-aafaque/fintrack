@@ -40,7 +40,7 @@ from .config import Config
 from .fonts import font_set
 from .narration import display_name
 from .reconcile import balance_gaps, coverage, holes
-from .util import fmt_date, fmt_inr
+from .util import account_label, fmt_date, fmt_inr
 
 LAYOUTS = {
     "phone": {"size": (100 * mm, 178 * mm), "margin": 6 * mm, "chart_max": 100 * mm},
@@ -98,11 +98,6 @@ class _Fmt:
         if ch is None:
             return "-"
         return f"{'+' if ch > 0 else self.minus if ch < 0 else ''}{abs(ch) * 100:.0f}%"
-
-
-def _account_label(acct: str) -> str:
-    bank, _, last = acct.partition("-")
-    return f"{bank.title()} ••{last}" if last.isdigit() else acct.title()
 
 
 def _png_image(png: bytes, width: float) -> Image:
@@ -185,7 +180,7 @@ def generate(cfg: Config, edf: pd.DataFrame, cats: dict[str, Category], period: 
     story.append(Paragraph("MONEY REPORT", st["kicker"]))
     story.append(Paragraph(escape(period.label), st["h1"]))
     span = f"{fmt_date(cmp.start)} – {fmt_date(cmp.end)}"
-    story.append(Paragraph(f"{escape(', '.join(_account_label(a) for a in accounts))} · {span}", st["sub"]))
+    story.append(Paragraph(f"{escape(', '.join(account_label(a) for a in accounts))} · {span}", st["sub"]))
     if cmp.partial:
         story.append(Paragraph(
             f"Statements cover only part of this period, so comparisons use the same days of earlier periods.",
@@ -247,10 +242,8 @@ def generate(cfg: Config, edf: pd.DataFrame, cats: dict[str, Category], period: 
                      + (f" ({f.pct_change(ch)})" if ch is not None else "") + f", saved {f.money(ly.net)}.")
     bal = an.balance_series(edf, cmp.start, cmp.end)
     if not bal.empty:
-        first_rows = cur.rows.sort_values(["date", "day_seq"])
-        opening = float((first_rows["balance"] - first_rows["amount"]).dropna().iloc[0]) if not first_rows.empty else None
-        if opening is not None and len(accounts) == 1:
-            extra.append(f"Account balance: {f.money(opening)} → {f.money(bal['balance'].iat[-1])}.")
+        held = an.account_balances(edf, cmp.start, cmp.end).sum()
+        extra.append(f"Account balance: {f.money(held['opening'])} → {f.money(held['closing'])}.")
     for line in extra:
         story.append(Spacer(1, 5))
         story.append(Paragraph(line, st["note"]))
@@ -436,16 +429,20 @@ def generate(cfg: Config, edf: pd.DataFrame, cats: dict[str, Category], period: 
 
     # ---- data health
     health = []
+
+    def of(acct: str) -> str:
+        return f"{account_label(acct)}, " if len(cov) > 1 else ""
+
     for acct, ivs in sorted(cov.items()):
         spans = ", ".join(f"{fmt_date(a)} – {fmt_date(b)}" for a, b in ivs)
-        health.append(f"{_account_label(acct)}: statements cover {spans}.")
+        health.append(f"{account_label(acct)}: statements cover {spans}.")
         for a, b in holes(ivs):
-            health.append(f'<font color="{BAD_HEX}">Missing statement:</font> {fmt_date(a)} – {fmt_date(b)}. '
+            health.append(f'<font color="{BAD_HEX}">Missing statement:</font> {of(acct)}{fmt_date(a)} – {fmt_date(b)}. '
                           "Import it so totals are complete.")
     gaps = [g for g in balance_gaps(edf) if not g.same_day]
     if gaps:
         for g in gaps[:3]:
-            health.append(f'<font color="{BAD_HEX}">Balance jump</font> between {fmt_date(g.after_date)} and '
+            health.append(f'<font color="{BAD_HEX}">Balance jump:</font> {of(g.account)}between {fmt_date(g.after_date)} and '
                           f"{fmt_date(g.at_date)} ({f.money(g.missing_net, signed=True)} unaccounted) – "
                           "a statement for this stretch is probably missing.")
     else:
