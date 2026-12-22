@@ -3,11 +3,11 @@ from datetime import date
 
 import pytest
 
-from fintrack.demo import DEMO_FILES, generate, write_csv
+from fintrack.demo import DEMO_FILES, statement_transactions, write_csv
 from fintrack.parsing import PasswordRequired, parse_statement
 from fintrack.parsing.grid import classify_header, map_header
 
-TRUTH = generate()
+TRUTH = statement_transactions()
 
 
 def truth_slice(start, end):

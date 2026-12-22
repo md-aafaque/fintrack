@@ -97,6 +97,7 @@ kbd { font: 11px var(--font); border: 1px solid var(--line); border-bottom-width
 /* ---------------------------------------------------------------- cards + grid */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; box-shadow: var(--shadow); margin-bottom: 16px; min-width: 0; }
 .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.card-head h2 { flex: none; max-width: 100%; }  /* a long caption beside it wraps instead */
 .card-sub { color: var(--muted); font-size: 13px; margin: -4px 0 10px; }
 .grid { display: grid; gap: 16px; } .g-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .grid > .card { margin-bottom: 0; } .grid { margin-bottom: 16px; }

@@ -12,7 +12,7 @@ import calendar
 import csv
 import random
 import textwrap
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -328,9 +328,24 @@ DEMO_FILES = [
 ]
 
 
+# Banks spell the same payee in more than one way. Two do so here, which gives "Possible duplicates" something to find.
+RESPELLED = [("ANKIT VERMA", "ANKIT KUMAR VERMA", date(2026, 5, 1)), ("MANJUNATHA S", "MANJUNATH S", date(2026, 8, 1))]
+
+
+def statement_transactions() -> list[DemoTxn]:
+    """generate(), with the names as the statements show them."""
+    def respell(t: DemoTxn) -> DemoTxn:
+        for name, other, since in RESPELLED:
+            if name in t.narration and t.date >= since:
+                return replace(t, narration=t.narration.replace(name, other))
+        return t
+
+    return [respell(t) for t in generate()]
+
+
 def write_demo_statements(folder: Path, skip: set[str] | None = None) -> list[Path]:
     folder.mkdir(parents=True, exist_ok=True)
-    txns = generate()
+    txns = statement_transactions()
     paths = []
     for name, writer, s, e in DEMO_FILES:
         if skip and name in skip:

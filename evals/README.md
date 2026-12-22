@@ -10,7 +10,7 @@ python evals/ask_eval.py --show          # print the tables below from the saved
 ```
 
 It needs [Ollama](https://ollama.com) and the model (`ollama pull qwen2.5:3b`; `--model` tries another one). It
-never touches your data: it builds the synthetic ledger that `fin demo` uses in a temporary folder.
+never touches your data: it imports the synthetic transactions behind `fin demo` into a temporary folder.
 
 ## Results
 
