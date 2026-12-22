@@ -541,8 +541,9 @@
     $$("[data-badge=review]").forEach(b => { b.textContent = n > 99 ? "99+" : n; b.hidden = !n; });
     const ai = App.state.meta.ai, dot = $("#ai-dot");
     const label = { ready: "Local AI ready", sleeping: "Local AI sleeping (wakes when needed)", broken: "Ollama install incomplete",
-                    missing: "Ollama not installed", "no-model": "Model not downloaded", disabled: "Local AI off", error: "Local AI error" }[ai.state] || ai.state;
-    dot.className = "ai-dot " + (["ready", "sleeping"].includes(ai.state) ? "ok" : "warn");
+                    missing: "Ollama not installed", "no-model": "Model not downloaded", disabled: "Local AI off", error: "Local AI error",
+                    recorded: "Recorded AI answers" }[ai.state] || ai.state;
+    dot.className = "ai-dot " + (["ready", "sleeping", "recorded"].includes(ai.state) ? "ok" : "warn");
     dot.title = label + " · " + ai.model;
     $("#ai-label").textContent = label;
     App.renderViews();
@@ -598,6 +599,12 @@
     try { await App.refreshMeta(); } catch (e) {
       $("#main").innerHTML = `<div class="empty"><h2>Can't reach fintrack</h2><p>${esc(e.message)}</p></div>`;
       return;
+    }
+    const demo = App.state.meta.demo;
+    if (demo) {
+      document.body.classList.add("demo");
+      $("#demo-bar").innerHTML = `<b>Live demo with made-up data.</b> Read-only: look at everything, change nothing. <a href="${esc(demo.source)}" target="_blank" rel="noopener">Code on GitHub</a>`;
+      $("#demo-bar").hidden = false;
     }
     window.addEventListener("hashchange", () => App.render());
     let rt;

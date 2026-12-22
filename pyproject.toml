@@ -51,7 +51,7 @@ fin = "fintrack.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-fintrack = ["web/*"]
+fintrack = ["web/*", "*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

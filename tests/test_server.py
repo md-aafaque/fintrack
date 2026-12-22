@@ -44,6 +44,19 @@ def test_api_requires_token(live):
     assert status == 200 and meta["count"] == 1100 and meta["default_period"] == "2026-10"
 
 
+def test_other_host_names_are_refused(live):
+    """A website you visit could point its own name at 127.0.0.1 and read the replies."""
+    _, app = live
+    handler = make_handler(app, {"localhost:8765"})
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    req = urllib.request.Request(f"http://127.0.0.1:{httpd.server_address[1]}/api/meta",
+                                 headers={"Host": "evil.example", "X-Fin-Token": app.token})
+    with pytest.raises(urllib.error.HTTPError, match="403"):
+        urllib.request.urlopen(req)
+    httpd.shutdown()
+
+
 def test_overview_and_transactions(live):
     call, _ = live
     status, ov = call("/api/overview?period=2026-10")

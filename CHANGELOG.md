@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `fin demo --serve` runs the app as a public, read-only website with the made-up data, for a link that anyone can
+  open. With a Dockerfile and [steps to put it online](docs/live-demo.md).
+
+### Changed
+- `fin demo` prints its sample reports with the browser, like `fin report`. Without one, it still makes the plainer PDF.
+- `fin demo --reset` only deletes a demo. Before, `fin demo --reset --dir <folder>` deleted the data, statements and
+  reports in any folder you named.
+
 ### Fixed
 - `fin ask` and the Ask page: after a free-form query, code now writes the line above the table. The model wrote it
   before, and could contradict a right number ("No matching data was found"). For a single number the Ask page shows no

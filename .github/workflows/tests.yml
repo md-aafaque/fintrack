@@ -48,3 +48,31 @@ jobs:
           ./fin demo
           ./fin --project demo report --period 2026-10
           ./fin --project demo check
+
+  # docs/live-demo.md: the image for a host, run with fewer rights than a host would give it
+  live-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SITE: http://localhost:9000
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build --tag fintrack-demo .
+      - run: docker image ls fintrack-demo
+      - name: Start with a read-only disk, 512 MB of memory and no privileges
+        run: |
+          docker run --detach --name demo --read-only --memory 512m --cap-drop ALL --env PORT=9000 --publish 9000:9000 fintrack-demo
+          curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-all-errors --output /dev/null $SITE
+          docker stats --no-stream demo
+      - name: What a visitor gets
+        run: |
+          curl -fsS $SITE/api/meta | jq --exit-status '.count == 1100 and .ai.state == "recorded"'
+          curl -fsS $SITE/api/ask --data '{"question": "How much did I spend on food last month?"}' | jq --exit-status '.text | contains("₹9,894")'
+          curl -fsS "$SITE/reports/Money%20report%202026-10.pdf" | grep --text --count Skia/PDF  # printed by Chromium
+          test "$(curl -sS --output /dev/null --write-out '%{http_code}' --data '{}' $SITE/api/undo)" = 403
+          test "$(docker exec demo id --user)" != 0
+      - name: It stops when told to, and doesn't start with any other data
+        run: |
+          docker stop --time 5 demo
+          test "$(docker inspect --format '{{.State.ExitCode}}' demo)" = 0
+          if docker run --rm --volume "$PWD/README.md:/demo/inbox/statement.pdf:ro" fintrack-demo; then exit 1; fi

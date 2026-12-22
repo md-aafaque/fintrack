@@ -1,0 +1,8 @@
+# Nothing gets into the image except this, so real statements can't end up in it by accident.
+*
+!pyproject.toml
+!README.md
+!LICENSE
+!src
+**/__pycache__
+**/*.egg-info
