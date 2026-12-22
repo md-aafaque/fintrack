@@ -1,10 +1,11 @@
 """Turn raw bank narrations into a payment channel and a clean counterparty name.
 
-Examples (Kotak and other Indian banks):
-    UPI/ZOMATO LTD/512345678901/UPI            -> UPI,  ZOMATO
-    IMPS-512345678901-ARJUN MEHTA-HDFC-XXXX1234 -> IMPS, ARJUN MEHTA
-    PCD/4321/AVENUE SUPERMARTS/BANGALORE       -> CARD, AVENUE SUPERMARTS
-    ATW-512345XXXXXX4321-S1ANBG12-BANGALORE    -> ATM,  ATM CASH
+Examples (Kotak, HDFC and other Indian banks):
+    UPI/ZOMATO LTD/512345678901/UPI                -> UPI,  ZOMATO
+    IMPS-512345678901-ARJUN MEHTA-HDFC-XXXX1234    -> IMPS, ARJUN MEHTA
+    PCD/4321/AVENUE SUPERMARTS/BANGALORE           -> CARD, AVENUE SUPERMARTS
+    ATW-512345XXXXXX4321-S1ANBG12-BANGALORE        -> ATM,  ATM CASH
+    50100000009999-TPT-RENT SEPTEMBER-MEENA IYER   -> TRANSFER, MEENA IYER
 """
 
 from __future__ import annotations
@@ -17,20 +18,21 @@ from .util import norm_space
 _CHANNELS: list[tuple[str, re.Pattern]] = [
     (name, re.compile(rx))
     for name, rx in [
+        ("CHARGES", r"^FEE-|^\W*(IMPS|NEFT|RTGS|UPI)( P2[AM])? CHARGES?\b"),  # the fee for one of the channels below
         ("SWEEP", r"\bSWEEP\b|\bSWP\b|ACTIV ?MONEY"),
         ("UPI", r"\bUPI\b"),
         ("IMPS", r"\bIMPS\b"),
         ("NEFT", r"\bNEFT\b"),
         ("RTGS", r"\bRTGS\b"),
-        ("ATM", r"^ATW\b|^ATM\b|^ATL/|ATM ?WDL|CASH ?WDL|\bNWD\b|CASH WITHDRAWAL|\bATM\b"),
-        ("NACH", r"\bNACH\b|\bACH\b|\bECS\b|MANDATE"),
+        ("ATM", r"^ATW\b|^EAW\b|^ATM\b|^ATL/|ATM ?WDL|CASH ?WDL|\bNWD\b|CASH WITHDRAWAL|\bATM\b"),
+        ("NACH", r"\bNACH\b|\bACH\b|^ACH[CD]-|\bECS\b|MANDATE"),
         ("CHARGES", r"CHRG|CHARGES?\b|SMS ALERT|PENALTY|\bFEE\b|GST ON|ANNUAL FEE"),
-        ("CARD", r"^PCD\b|^POS\b|\bPOS\b|DEBIT CARD|^VPS/|^VIN/|^IPS/|^MPS/|\bECOM\b"),
+        ("CARD", r"^PCD\b|^POS\b|\bPOS\b|DEBIT CARD|^ME DC SI\b|^VPS/|^VIN/|^IPS/|^MPS/|\bECOM\b"),
         ("INTEREST", r"INT\.? ?PD\b|INTEREST|\bSB ?INT\b|\bINT\.? ?CR\b"),
         ("CHEQUE", r"\bCHQ\b|CHEQUE|\bCLG\b|CLEARING"),
         ("BILLPAY", r"\bBBPS\b|BILL ?PAY|^BIL/"),
         ("CASH", r"CASH DEP|CASH DEPOSIT|BY CASH|\bCDM\b"),
-        ("TRANSFER", r"^MB[:/ ]|^IB[:/ ]|MOBILE BANKING|NET ?BANKING|FUND TRANSFER|\bFT\b|\bTRF\b|TRANSFER"),
+        ("TRANSFER", r"^MB[:/ ]|^IB[:/ ]|MOBILE BANKING|NET ?BANKING|FUND TRANSFER|\bFT\b|\bTRF\b|\bTPT\b|TRANSFER"),
     ]
 ]
 
@@ -53,6 +55,12 @@ _SUFFIX = re.compile(r"\s+(PVT\.?\s*LTD\.?|PRIVATE\s+LIMITED|PVT|LIMITED|LTD\.?|
 _PREFIX_PHRASES = re.compile(
     r"\b(SENT TO|RECEIVED FROM|TRANSFER(RED)? (TO|FROM)|TRF (TO|FROM)|PAID TO|PAYMENT TO|FUNDS? TRANSFER( TO)?)\b"
 )
+
+# HDFC. Its fields are divided by "-", even if there is a "/" in the remark at the end.
+_DASHED = re.compile(r"^(REV-)?UPI-|^IMPS-\d|^(NEFT|RTGS) (CR|DR)-|^ACH ?[CD]-|^\d{9,}-")
+_CARD_ROW = re.compile(r"^(CRV POS|POS|ME DC SI)\s+\d{4,6}X+\d{4}\s+")  # a payment with the debit card
+_CARD_BILL = re.compile(r"^(?:CC \d+X+|IB BILLPAY DR-\w+-\d+X+)(\d{4})\b")  # the bill of an HDFC credit card
+_MASKED = re.compile(r"(?<![A-Z0-9])[X*]{3,}(\d{4})(?!\d)")
 
 _BUSINESS_WORDS = set(
     """LTD PVT LIMITED LLP STORE STORES MART MARKET ENTERPRISE ENTERPRISES ENTERPRIZES TRADERS TRADING AGENCY
@@ -130,6 +138,21 @@ def signature(narration: str) -> str:
     return " ".join(words[:4])
 
 
+def _fields(up: str) -> list[str]:
+    """The fields of a narration, with those that can hold the name first."""
+    body = re.sub(r"^(MB|IB)\s*[:/-]\s*", "", _CARD_ROW.sub("", up))
+    if not _DASHED.match(body):
+        body = _PREFIX_PHRASES.sub("/", body)
+        return body.split("/") if "/" in body else re.split(r"\s*[-:|]\s*", body)
+    fields = re.split(r"\s*-\s*", re.sub(r"^ACH ?[CD]-\s*(TP ACH )?", "", body))
+    if fields[0] == "REV":  # REV, UPI, your account, the payee's UPI address: there is no name
+        address = fields[3].split("@")[0] if len(fields) > 3 else ""
+        return [re.sub(r"[\d._]+", " ", address), "REFUND"]
+    if fields[1:2] == ["TPT"]:  # account, TPT, remark, name
+        fields.reverse()
+    return fields
+
+
 def parse_narration(narration: str) -> Parsed:
     up = norm_space(narration).upper()
     channel = detect_channel(up)
@@ -138,20 +161,19 @@ def parse_narration(narration: str) -> Parsed:
     if channel in _FIXED_NAMES:
         name = _FIXED_NAMES[channel]
         return Parsed(channel, name, name_key(name), vpa)
+    bill = _CARD_BILL.match(up)
+    if bill:
+        name = f"CREDIT CARD {bill.group(1)}"
+        return Parsed("BILLPAY", name, name_key(name), vpa)
 
-    body = re.sub(r"^(MB|IB)\s*[:/-]\s*", "", up)
-    body = _PREFIX_PHRASES.sub("/", body)
-    if "/" in body:
-        tokens = body.split("/")
-    else:
-        tokens = re.split(r"\s*[-:|]\s*", body)
-    for tok in tokens:
+    for tok in _fields(up):
         cand = _clean_token(tok)
         if _name_like(cand):
             name = clean_name(cand)
             if name:
                 return Parsed(channel, name, name_key(name), vpa)
-    name = signature(up)
+    masked = _MASKED.search(up)
+    name = f"ACCOUNT XX{masked.group(1)}" if masked else signature(up)
     return Parsed(channel, name, name_key(name), vpa)
 
 
