@@ -48,6 +48,7 @@ from .ledger import load_imports, load_ledger, save_ledger
 from .llm import LLMError, Ollama, find_ollama, ollama_incomplete
 from .narration import display_name
 from .parsing import SUPPORTED_SUFFIXES
+from .printing import PrintError
 from .util import write_csv_atomic
 
 WEB = Path(__file__).parent / "web"
@@ -875,7 +876,7 @@ def make_handler(app: App, allowed_hosts: set[str]):
                 return self._json({"error": "Not found"}, 404)
             except ApiError as exc:
                 return self._json({"error": str(exc)}, exc.status)
-            except (ValueError, LLMError) as exc:
+            except (ValueError, LLMError, PrintError) as exc:
                 return self._json({"error": str(exc)}, 400)
             except Exception as exc:  # noqa: BLE001
                 traceback.print_exc()
