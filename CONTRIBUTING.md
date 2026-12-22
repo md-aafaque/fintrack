@@ -40,5 +40,7 @@ python -m pytest
 ## Adding a bank
 
 Most of the work is in `src/fintrack/parsing/grid.py` (header synonyms) and
-`src/fintrack/narration.py` (UPI/IMPS/NEFT narration patterns). Add a synthetic sample of the
-new format to `demo.py` and a parsing test alongside the existing ones in `tests/test_parsing.py`.
+`src/fintrack/narration.py` (UPI/IMPS/NEFT narration patterns). Start with a synthetic sample of every
+format that the bank offers, and test that each one reads exactly: `tests/hdfc.py` and
+`tests/test_hdfc.py` do this for HDFC. Leave `demo.py` as it is, because the numbers in `evals/` and the
+live demo depend on its data.
