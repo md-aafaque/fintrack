@@ -831,9 +831,9 @@
       <label class="drop" id="drop" tabindex="0">
         <input type="file" id="files" multiple accept=".pdf,.csv,.xls,.xlsx,.txt,.htm,.html" hidden>
         <div class="drop-icon">⇪</div><div><b>Drop bank statements here</b> or click to choose</div>
-        <div class="muted small">Kotak and HDFC. Excel or CSV (at HDFC: Delimited) is most exact; PDF works too. Any period: overlaps are handled, duplicates are skipped.</div>
+        <div class="muted small">Kotak and HDFC accounts, and credit cards of HDFC, ICICI, Axis and SBI. Excel or CSV (at HDFC: Delimited) is most exact; PDF works too. Any period: overlaps are handled, duplicates are skipped.</div>
       </label>
-      ${App.state.meta.inbox.length ? `<p class="muted">${App.state.meta.inbox.length} file(s) already waiting in the inbox. <button class="link" id="run-inbox">Import them</button></p>` : ""}
+      <p class="muted" id="waiting"></p>
       <div id="imp-out"></div>`;
     const drop = $("#drop"), input = $("#files");
     drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); } });
@@ -841,7 +841,12 @@
     ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
     drop.addEventListener("drop", e => upload([...e.dataTransfer.files]));
     input.addEventListener("change", () => upload([...input.files]));
-    if ($("#run-inbox")) $("#run-inbox").onclick = () => runImport();
+    const showWaiting = () => {
+      const n = App.state.meta.inbox.length;
+      $("#waiting").innerHTML = n ? `${n} file(s) waiting in the inbox. <button class="link" id="run-inbox">Import them</button>` : "";
+      if (n) $("#run-inbox").onclick = () => runImport();
+    };
+    showWaiting();
     async function upload(files) {
       if (!files.length) return;
       const out = $("#imp-out");
@@ -857,7 +862,7 @@
       const res = await api("/api/import", { body: { password } });
       const cards = res.files.map(f => {
         const ok = f.status === "imported";
-        const badge = f.verified ? `<span class="badge ok">✓ balance verified</span>` : f.status === "unverified"
+        const badge = f.verified ? `<span class="badge ok">✓ ${esc(f.checked_with)} verified</span>` : f.status === "unverified"
           ? `<span class="badge err">✕ doesn't reconcile</span>` : f.status === "skipped" ? `<span class="badge">already imported</span>`
           : ok ? `<span class="badge warn">not verifiable</span>` : `<span class="badge err">${esc(f.status)}</span>`;
         return `<div class="file-card ${ok ? "" : "dim"}"><div class="fc-top"><b>${esc(f.name)}</b>${badge}</div>
@@ -868,6 +873,7 @@
       out.innerHTML = `<section class="card"><h2>${res.added ? `Added ${res.added.toLocaleString("en-IN")} transactions` : "Nothing new to add"}</h2>${cards || "<p class='muted'>No files found.</p>"}</section><div id="ai-progress"></div>`;
       $$("[data-pw]", out).forEach(fm => fm.onsubmit = e => { e.preventDefault(); runImport($("input", fm).value); });
       await App.refreshMeta();
+      if ($("#waiting")) showWaiting();
       if (res.added) aiLabel();
     }
   };

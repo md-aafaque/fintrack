@@ -110,7 +110,7 @@ class App:
     def period(self, spec: str | None, edf: pd.DataFrame) -> an.Period:
         if spec:
             return an.parse_period(spec, self.today(), self.cfg.report.fy_start_month)
-        last = date.fromisoformat(edf["date"].max())
+        last = an.last_day(edf)
         return an.month_period(last.year, last.month)
 
     # ------------------------------------------------------------- endpoints
@@ -130,7 +130,7 @@ class App:
         }
         if edf is not None:
             ds, de = dashboard.data_bounds(edf, imports)
-            last = date.fromisoformat(edf["date"].max())
+            last = an.last_day(edf)
             out.update({
                 "accounts": [{"key": a, "name": account_label(a)} for a in sorted(ledger["account"].unique())],
                 "data": {"start": ds.isoformat(), "end": de.isoformat()},
@@ -238,7 +238,7 @@ class App:
         _, edf, _ = self.load()
         if edf is None:
             raise ApiError("Import a statement first.")
-        month = q.get("month") or edf["date"].max()[:7]
+        month = q.get("month") or f"{an.last_day(edf):%Y-%m}"
         p = an.parse_period(month, self.today())
         out = explore.calendar_days(edf, p.start, p.end)
         out.update(month=f"{p.start:%Y-%m}", label=p.label, data_start=edf["date"].min())
@@ -447,6 +447,7 @@ class App:
                 "name": r.path.name, "status": r.status, "message": r.message, "warnings": r.warnings,
                 "account": account_label(r.account), "added": r.added, "duplicates": r.duplicates,
                 "rows": len(s.txns) if s else 0, "verified": bool(s.verified) if s else False,
+                "checked_with": s.checked_with if s else "",
                 "start": s.period_start.isoformat() if s else None, "end": s.period_end.isoformat() if s else None,
                 "needs_password": r.status == "failed" and "password" in r.message.lower(),
             })

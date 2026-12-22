@@ -39,7 +39,7 @@ from .categorize import Category
 from .config import Config
 from .fonts import font_set
 from .narration import display_name
-from .reconcile import balance_gaps, coverage, missing_statements, unchecked
+from .reconcile import balance_gaps, coverage, missing_statements, unchecked, what_was_checked
 from .util import account_label, fmt_date, fmt_inr
 
 LAYOUTS = {
@@ -450,8 +450,8 @@ def generate(cfg: Config, edf: pd.DataFrame, cats: dict[str, Category], period: 
         health.append(f'<font color="{BAD_HEX}">Not checked:</font> a statement of {account_label(acct)} has nothing to '
                       "check its amounts against.")
     if not gaps and not loose:
-        health.append(f'<font color="{GOOD_HEX}">Verified:</font> every transaction reconciles with the running '
-                      "balance printed by the bank, so nothing is missing or counted twice.")
+        health.append(f'<font color="{GOOD_HEX}">Verified:</font> {what_was_checked(edf)}, so nothing is missing or '
+                      "counted twice.")
     src = cur.rows.groupby("category_source")["debit"].sum()
     total_out = float(cur.rows["debit"].sum())
     if total_out > 0:

@@ -49,7 +49,7 @@ from .llm import LLMError, LLMUnavailable, Ollama, find_ollama, install_hint, ol
 from .narration import name_key
 from .parsing import StatementError
 from .printing import PrintError
-from .reconcile import balance_gaps, coverage, missing_statements, unchecked
+from .reconcile import balance_gaps, coverage, missing_statements, unchecked, what_was_checked
 from .util import FileLockedError, account_label, fmt_date, fmt_inr, write_csv_atomic
 
 
@@ -91,7 +91,7 @@ def _data_bounds(edf: pd.DataFrame, cfg: Config) -> tuple[date, date]:
 def _period(spec: str | None, edf: pd.DataFrame, cfg: Config) -> an.Period:
     if spec:
         return an.parse_period(spec, _today(), cfg.report.fy_start_month)
-    last = date.fromisoformat(edf["date"].max())
+    last = an.last_day(edf)
     return an.month_period(last.year, last.month)
 
 
@@ -214,10 +214,10 @@ def cmd_import(cfg: Config, args, con: Console) -> int:
 
     def check_text(s) -> str:
         if s.verified:
-            return "[green]balance verified[/]"
-        if not s.has_balance:
-            return "[yellow]no balance column[/]"
-        return f"[red]{len(s.chain_breaks)} mismatch(es)[/]"
+            return f"[green]{s.checked_with} verified[/]"
+        if s.mismatch:
+            return "[red]doesn't add up[/]" if s.card else f"[red]{len(s.chain_breaks)} mismatch(es)[/]"
+        return "[yellow]no totals[/]" if s.card else "[yellow]no balance column[/]"
 
     if con.width >= 100:
         table = Table(box=box.SIMPLE_HEAD, show_edge=False)
@@ -589,7 +589,7 @@ def cmd_check(cfg: Config, args, con: Console) -> int:
     con.print(f"{len(ledger):,} transactions; {len(unc)} uncategorised ({_money(unc['debit'].sum())} out).")
     if not problems:
         con.print("[green]All good:[/] no duplicates, no missing periods" + (
-            ", and every balance reconciles." if not loose else "."))
+            f", and {what_was_checked(edf)}." if not loose else "."))
     return 1 if problems else 0
 
 
@@ -752,7 +752,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("import", cmd_import, "import statements from the inbox (or the given files/folders)")
     sp.add_argument("files", nargs="*", help="statement files or folders (default: everything in the inbox)")
     sp.add_argument("--password", help="password for protected PDFs (or set FIN_PDF_PASSWORD)")
-    sp.add_argument("--account", help="file the statements under this account key, e.g. KOTAK-1234")
+    sp.add_argument("--account", help="file the statements under this account key, e.g. KOTAK-1234, or KOTAK-CARD-1234 for a credit card")
     sp.add_argument("--force", action="store_true", help="import even if already imported or balances do not reconcile")
     sp.add_argument("--dry-run", action="store_true", help="parse and check only; save nothing")
     sp.add_argument("--no-llm", action="store_true", help="skip the local AI step")
