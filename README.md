@@ -161,6 +161,25 @@ phone with no separate app, point `reports_dir` in `config.toml` at a cloud-sync
 `"%OneDrive%/Money Reports"` on Windows or `"~/Dropbox/Money Reports"`) and open them in that
 service's phone app. Only the PDFs sync; your statements and transactions stay on this PC.
 
+### Or let the computer do it
+
+After `fin schedule on`, fintrack looks into `inbox\` once a day, imports what is there and makes last
+month's report as soon as the month is complete. What is left for you is to download the statements.
+
+- **Complete** means that every account has its statement for the whole month. For a card whose
+  statement ends on the 12th, that is the next one. If a statement doesn't come (a card that you didn't
+  use has none), the report is made on the 20th without it.
+- When a late statement or a new label changes last month or the month before, that report is made again.
+- It runs at 09:00 (or `--at 21:30`), or later if the computer was off then, as long as you are logged in.
+  Task Scheduler does this on Windows, launchd on macOS and systemd on Linux; without systemd, you get
+  the line for cron. It needs no administrator rights.
+- `fin schedule` shows what the last run did (all of them are in `data/schedule.log`) and which statement
+  it is waiting for. `fin schedule run` does it all now.
+- It can't ask you for the password of a locked PDF, so the file stays in the inbox until you run
+  `fin import`. On Windows, you can set `FIN_PDF_PASSWORD` for your account instead
+  ([see below](#your-data)).
+- Run `fin schedule off` before you move or delete this folder.
+
 Periods you can use anywhere: `2026-10`, `oct-2026`, `2026-Q3` (Jul–Sep), `2026`, `FY2025-26` (or
 `FY26`), `FY2025-26-Q1` (Apr–Jun), `last-month`, `last-quarter`, `ytd`, `fytd`, `last-12-months`,
 `last-week`, `last-30-days`, `2026-10-03`, `2026-01..2026-03`, `2026-01-05..2026-03-31`.
@@ -177,6 +196,7 @@ Periods you can use anywhere: `2026-10`, `oct-2026`, `2026-Q3` (Jul–Sep), `202
 | `fin txns --search swiggy --period 2026` | List transactions (`--category`, `--uncategorized`) |
 | `fin summary --period last-month` | Quick summary in the terminal |
 | `fin report --period 2026-10 --open` | PDF report (`--layout a4` for a printable version, `--basic` to do without a browser) |
+| `fin schedule on` | Has the import and last month's report [done by itself](#or-let-the-computer-do-it); `off`, `run`, or nothing for the status |
 | `fin ask "compare my spending this year with last year"` | Plain-English questions (local AI); `fin ask` alone starts a chat |
 | `fin sql "SELECT ..."` | Read-only SQL over table `txns`, for power users |
 | `fin check` | Integrity check: duplicates, missing statements, balance continuity |
@@ -303,6 +323,7 @@ data/overrides.csv      per-transaction fixes          data/budgets.csv      mon
 data/payees.csv         merged spellings and renames   data/not_duplicates.csv   "not the same" answers
 data/annotations.csv    your notes and tags            data/dismissed_alerts.csv "looks fine" answers
 data/views.json         saved views
+data/schedule.log       what the scheduled runs did    data/scheduled_reports.csv   the reports they made
 data/backups/           automatic copy of transactions.csv before every change (last 30)
 statements/             original statement files, filed by account and year
 ```
@@ -339,6 +360,7 @@ Windows does if you set the variable for your account (`setx FIN_PDF_PASSWORD ..
 | "No Chrome, Chromium or Edge was found" | Install one, or set `FINTRACK_BROWSER` to its path. `fin report --basic` works without |
 | "Could not write ... open in Excel?" | Close the CSV in Excel and run again |
 | Missing statement warning | Import the statement for the dates shown |
+| The scheduled report doesn't come | `fin schedule` shows what the last run said and which statement is missing |
 
 ## For developers
 
@@ -347,7 +369,7 @@ Python 3.11+, `src/fintrack/`:
 | Module | Role |
 |---|---|
 | `parsing/` | file sniffing → grid → header detection by synonyms → rows → balance-chain verification. PDFs: ruled-table, horizontal-rule and word-position strategies, best one wins. `cards.py`: credit cards, checked against their totals |
-| `ledger.py` | CSV store, deterministic ids, overlap-safe merge, backups |
+| `ledger.py`, `locking.py` | CSV store, deterministic ids, overlap-safe merge, backups; one change at a time, also between programs |
 | `reconcile.py` | ledger-wide balance continuity and statement coverage |
 | `narration.py` | channel and payee from UPI/IMPS/NEFT/card narrations |
 | `categorize.py` | precedence engine, matching card bills with their payment, LLM batch labelling with JSON-schema output |
@@ -358,6 +380,7 @@ Python 3.11+, `src/fintrack/`:
 | `catalog.py` | categories, payee merges/renames, duplicate suggestions, user rules |
 | `dashboard.py`, `printing.py` | the overview payload shared by app and PDF; PDF printing through Edge/Chrome/Chromium |
 | `server.py`, `web/` | local HTTP API (token, host check, CSP) and the single-page app (`core.js`: API, pickers, side panel, palette, routing; `views.js`: screens; `charts.js`, `overview.js`: charts and the overview shared with the PDF) |
+| `monthly.py`, `scheduler.py` | which month's report is due; Task Scheduler, launchd and systemd |
 | `demo.py` | synthetic statements in every format (also the test fixtures) |
 | `live_demo.py`, `Dockerfile` | the [live demo](docs/live-demo.md): a public, read-only website that serves nothing but the made-up data |
 | `evals/` (repo root) | measures `fin ask` against a text-to-SQL baseline |
@@ -368,8 +391,7 @@ Run tests with `"%LOCALAPPDATA%\fintrack\venv\Scripts\python.exe" -m pytest` on 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Never attach real statements
 to issues or pull requests.
 
-Natural next steps: more banks (add header synonyms and narration patterns), and a scheduled monthly
-report through Task Scheduler or cron (`fin import && fin report`).
+The natural next step is more banks: add header synonyms and narration patterns.
 
 ## Disclaimer
 

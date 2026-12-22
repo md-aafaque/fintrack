@@ -11,7 +11,8 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import date
+import traceback
+from datetime import date, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -53,6 +54,7 @@ from .narration import name_key
 from .parsing import StatementError
 from .printing import PrintError
 from .reconcile import balance_gaps, coverage, missing_statements, unchecked, what_was_checked
+from .scheduler import SchedulerError, logged
 from .util import FileLockedError, account_label, fmt_date, fmt_inr, write_csv_atomic
 
 
@@ -220,7 +222,7 @@ def cmd_import(cfg: Config, args, con: Console) -> int:
         results, ledger = run_import(cfg, paths, password=password, account=args.account, force=args.force,
                                      dry_run=args.dry_run, from_inbox=from_inbox)
     locked = [r for r in results if r.status == "failed" and "password" in r.message.lower()]
-    if locked and not password and sys.stdin.isatty():
+    if locked and not password and sys.stdin and sys.stdin.isatty():  # a scheduled job may have none
         password = getpass.getpass(f"{len(locked)} PDF(s) are password-protected. Password (input hidden): ")
         if password:
             with con.status("Retrying with the password..."):
@@ -283,7 +285,8 @@ def cmd_import(cfg: Config, args, con: Console) -> int:
                       "run [bold]fin review[/] to label the biggest ones.")
         for line in _gap_lines(edf, cfg):
             con.print(line)
-        con.print("Next: [bold]fin report[/]  |  [bold]fin summary[/]  |  [bold]fin ask \"...\"[/]")
+        if not getattr(args, "scheduled", False):
+            con.print("Next: [bold]fin report[/]  |  [bold]fin summary[/]  |  [bold]fin ask \"...\"[/]")
     return 1 if any(r.status in ("failed", "unverified") for r in results) else 0
 
 
@@ -506,6 +509,67 @@ def cmd_report(cfg: Config, args, con: Console) -> int:
     if args.open and last is not None and not _open_file(last):
         con.print("[yellow]Couldn't open it automatically:[/] this system has no xdg-open.")
     return 0
+
+
+def cmd_schedule(cfg: Config, args, con: Console) -> int:
+    from . import monthly, scheduler
+
+    if args.action == "run":
+        return _monthly_run(cfg, con)
+    if args.action == "off":
+        con.print("Turned off." if scheduler.turn_off(cfg) else "It was off already.")
+        return 0
+    if args.action == "on":
+        scheduler.turn_on(cfg, args.at)
+    at = scheduler.runs_at(cfg)
+    if at:
+        con.print(f"[bold]The monthly report is on.[/] Every day at {at}, or later if the computer was off, fintrack imports "
+                  "the inbox and makes last month's report once every account has its statement for it.")
+    else:
+        con.print("The monthly report is off. To have it made by itself: [bold]fin schedule on[/]")
+    last = scheduler.last_run(cfg)
+    if last:
+        con.print(f"Last run: {fmt_date(last[0].date())} at {last[0]:%H:%M}")
+        for line in last[1].splitlines():
+            con.print(f"  {line}", style="dim", markup=False, soft_wrap=True)
+    ledger, edf, _, _ = _load(cfg)
+    if at and not ledger.empty:
+        for month in monthly.recent_months(cfg, edf, load_imports(cfg), _today()):
+            con.print(_month_line(month))
+            if month.ready and not month.made:
+                con.print("To have it now: [bold]fin schedule run[/]")
+    return 0
+
+
+def _month_line(month) -> str:
+    accounts = " and ".join(account_label(a) for a in month.waiting_for)
+    if not month.ready:
+        limit = f", until {fmt_date(month.until)} at most" if month.until else ""
+        return f"{month.period.label}: waiting for the statement of {accounts}{limit}."
+    made = f"the report was made on {fmt_date(date.fromisoformat(month.made))}" if month.made else "the next run makes the report"
+    return f"{month.period.label}: {made}{f', without the statement of {accounts}' if accounts else ''}."
+
+
+def _monthly_run(cfg: Config, con: Console) -> int:
+    from . import monthly
+
+    rc = 0
+    news = bool(inbox_files(cfg))
+    if news:
+        rc = cmd_import(cfg, build_parser().parse_args(["import"], argparse.Namespace(scheduled=True)), con)
+    ledger, edf, cats, _ = _load(cfg)
+    if not _need_data(ledger, con):
+        return rc
+    imports = load_imports(cfg)
+    for path in monthly.make_due(cfg, edf, cats, imports, _today()):
+        con.print(f"Report: [bold]{path}[/]")
+        news = True
+    if not news:
+        con.print("Nothing new.")
+    for month in monthly.recent_months(cfg, edf, imports, _today()):
+        if month.waiting_for:
+            con.print(_month_line(month))
+    return rc
 
 
 def cmd_ask(cfg: Config, args, con: Console) -> int:
@@ -796,6 +860,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--layout", choices=["phone", "a4"])
     sp.add_argument("--open", action="store_true", help="open the PDF when done")
     sp.add_argument("--basic", action="store_true", help="plainer PDF that needs no browser")
+    sp = add("schedule", cmd_schedule, "have last month's report made by itself")
+    sp.add_argument("action", nargs="?", choices=["on", "off", "status", "run"], default="status",
+                    help="turn it on or off, see what it does (default), or do now what it does once a day")
+    sp.add_argument("--at", type=_time_of_day, default="09:00", metavar="HH:MM", help="time of day (default: 09:00)")
+    sp.add_argument("--log", type=Path, help=argparse.SUPPRESS)  # for the job, which has no window
     sp = add("ask", cmd_ask, "ask a question in plain English (uses the local AI)")
     sp.add_argument("question", nargs="*")
     sp.add_argument("--no-summary", action="store_true", help="free-form answers: show the table only")
@@ -815,21 +884,40 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _time_of_day(text: str) -> str:
+    try:
+        return f"{datetime.strptime(text, '%H:%M'):%H:%M}"
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a time such as 09:00 or 21:30") from None
+
+
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         try:
             sys.stdout.reconfigure(encoding="utf-8", errors="replace")
         except (ValueError, OSError):
             pass
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    con = _Console()
+    args = build_parser().parse_args(argv)
+    if not getattr(args, "log", None):
+        return _run(args, _Console())
+    with logged(args.log) as log:
+        try:
+            return _run(args, _Console(file=log, width=90, soft_wrap=True))
+        except Exception:  # noqa: BLE001 - nobody would see it otherwise
+            traceback.print_exc(file=log)
+            return 1
+
+
+def _run(args, con: Console) -> int:
     try:
         cfg = load_config(find_root(args.project))
         handler = getattr(args, "func", cmd_status)
         return handler(cfg, args, con) or 0
     except (StatementError, FileLockedError, ValueError, LLMError, PrintError) as exc:
         con.print(f"[red]Error:[/] {exc}")
+        return 1
+    except SchedulerError as exc:
+        con.print(f"[red]Error:[/] {exc}", soft_wrap=True)  # it may have a line to copy
         return 1
     except KeyboardInterrupt:
         con.print("Interrupted.")
