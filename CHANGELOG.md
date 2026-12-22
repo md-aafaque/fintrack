@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Every environment variable that starts with `FIN_PDF_PASSWORD` is tried on a locked PDF, because your bank and your
+  card may use different passwords.
 - **Credit cards**: statements of HDFC (CSV, Excel, both PDF layouts), ICICI (CSV, PDF), Axis (PDF) and SBI Card (PDF).
   Each is checked against its own totals and refused if it doesn't add up. A bill paid from one of your accounts no longer
   counts as spending when the card's statement shows the payment, because its purchases do. Built from public descriptions

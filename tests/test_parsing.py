@@ -3,6 +3,7 @@ from datetime import date
 
 import pytest
 
+from conftest import lock_pdfs
 from fintrack.demo import DEMO_FILES, statement_transactions, write_csv, write_pdf_plain, write_pdf_ruled, write_xlsx
 from fintrack.parsing import PasswordRequired, find_bank, parse_statement
 from fintrack.parsing.grid import classify_header, map_header
@@ -88,23 +89,23 @@ def test_binary_xls_parses_exactly(tmp_path):
 
 @pytest.mark.parametrize("writer", [write_pdf_ruled, write_pdf_plain])
 def test_password_protected_pdf(tmp_path, monkeypatch, writer):
-    from reportlab import platypus
-    from reportlab.lib.pdfencrypt import StandardEncryption
-    from reportlab.pdfgen import canvas
-
-    for module, name in ((platypus, "SimpleDocTemplate"), (canvas, "Canvas")):
-        real = getattr(module, name)
-        monkeypatch.setattr(module, name, lambda *a, real=real, **k: real(*a, **k, encrypt=StandardEncryption("secret")))
+    lock_pdfs(monkeypatch, "secret")
     start, end = date(2025, 7, 1), date(2025, 9, 30)
     path = tmp_path / "locked.pdf"
     writer(path, TRUTH, start, end)
-    monkeypatch.delenv("FIN_PDF_PASSWORD", raising=False)
-    for password in (None, "wrong"):
-        with pytest.raises(PasswordRequired):
+    for password, message in ((None, "this PDF is password-protected"), ("wrong", "wrong password")):
+        with pytest.raises(PasswordRequired, match=message):
             parse_statement(path, password)
     stmt = parse_statement(path, "secret")
     assert stmt.verified
     assert figures(stmt.txns) == figures(truth_slice(start, end))
+    monkeypatch.setenv("FIN_PDF_PASSWORD", "of the bank")
+    with pytest.raises(PasswordRequired, match="wrong password"):
+        parse_statement(path)
+    monkeypatch.setenv("FIN_PDF_PASSWORD_CARD", "secret")  # every variable that starts like that is tried
+    assert parse_statement(path).verified
+    with pytest.raises(PasswordRequired, match="wrong password"):
+        parse_statement(path, "wrong")  # but not if you name one yourself
 
 
 @pytest.mark.parametrize("text, field", [

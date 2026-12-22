@@ -181,8 +181,9 @@ def parse_statement(path: str | os.PathLike, password: str | None = None,
     if file_type == "pdf":
         from . import pdf as pdfmod
 
-        password = password or os.environ.get("FIN_PDF_PASSWORD")
-        pdf = pdfmod.open_pdf(path, password)
+        # any variable that starts like this: your bank and your card may use different passwords
+        known = [value for name, value in sorted(os.environ.items()) if name.startswith("FIN_PDF_PASSWORD") and value]
+        pdf = pdfmod.open_pdf(path, [password] if password else known)
         try:
             texts.append(pdfmod.meta_text(pdf))
             pdf_bank = find_bank(texts[0]) or find_bank(pdfmod.signature(pdf))

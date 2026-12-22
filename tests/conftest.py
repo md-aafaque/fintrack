@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
 import pytest
+from reportlab import platypus
+from reportlab.lib.pdfencrypt import StandardEncryption
+from reportlab.pdfgen import canvas
 
 from fintrack.categorize import default_categories_frame, default_rules_frame
 from fintrack.config import load_config
@@ -25,6 +29,20 @@ def make_project(root: Path, self_names: tuple[str, ...] = (OWNER,), llm: bool =
     write_csv_atomic(default_categories_frame(), cfg.categories_csv)
     write_csv_atomic(default_rules_frame(), cfg.rules_csv)
     return cfg
+
+
+def lock_pdfs(monkeypatch, password: str) -> None:
+    """From now on, the PDFs that reportlab makes need this password."""
+    for module, name in ((platypus, "SimpleDocTemplate"), (canvas, "Canvas")):
+        real = getattr(module, name)
+        monkeypatch.setattr(module, name, lambda *a, real=real, **k: real(*a, **k, encrypt=StandardEncryption(password)))
+
+
+@pytest.fixture(autouse=True)
+def no_passwords(monkeypatch):
+    """The PDF passwords of whoever runs the tests stay out of them."""
+    for name in [n for n in os.environ if n.startswith("FIN_PDF_PASSWORD")]:
+        monkeypatch.delenv(name)
 
 
 @pytest.fixture(scope="session")
