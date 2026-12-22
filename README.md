@@ -207,11 +207,22 @@ fintrack uses [Ollama](https://ollama.com) with a small model (default `qwen2.5:
   **The model never produces the numbers itself.** Unusual questions fall back to model-written
   SQL, clearly marked, with the SQL shown.
 
-Why this design: in testing, `qwen2.5:3b` writing SQL directly was wrong about 40% of the time,
-sometimes with confident nonsense (a dropped filter turned "Uber vs Rapido" into all spending).
-Filling in the form, every number was right across 24 test questions, in about 1 second each.
-A couple of answers covered only part of a two-part question; for example, "income and spending
-trend" showed spending only.
+Does that work better than letting the model write the SQL? [`evals/`](evals/README.md) measures it: 40
+questions about the `fin demo` data, an answer key computed separately in code, and a baseline where
+`qwen2.5:3b` writes every query itself from a prompt of the same length.
+
+| | Fills in a form (fintrack) | Writes SQL itself (baseline) |
+|---|---|---|
+| Completely right | **25 of 40 (62.5%)** | **25 of 40 (62.5%)** |
+| - questions the form has fields for | 25 of 30 | 19 of 30 |
+| - two-part and free-form questions | 0 of 10 | 6 of 10 |
+| Partly right | 5 | 1 |
+| Wrong | 10 | 11 |
+| No answer | 0 | 3 |
+| Time per question, median / p95 | 1.1 s / 1.3 s | 1.0 s / 4.1 s |
+
+The form is better at what it has fields for. For the rest it is worse: the model fills in the
+closest form instead of falling back to SQL.
 
 It deliberately does **not** parse statements. A small model can silently change a digit;
 deterministic parsing plus balance verification can't.
@@ -279,12 +290,13 @@ Python 3.11+, `src/fintrack/`:
 | `categorize.py` | precedence engine, LLM batch labelling with JSON-schema output |
 | `analytics.py` | periods (incl. Indian FY), like-for-like comparisons, recurring detection, insights |
 | `charts.py`, `report.py` | matplotlib charts (CVD-checked palette) and the reportlab PDF |
-| `ask.py` | text-to-SQL with an SQLite authorizer (SELECT only), retry-on-error, answer phrasing |
+| `ask.py` | question → form (JSON schema) → SQL → answer sentence; model-written SQL as the fallback, behind an SQLite authorizer (SELECT only) with retry-on-error |
 | `explore.py` | search syntax, filters, day view, calendar, upcoming payments and projection, alerts, people, profiles, global search |
 | `catalog.py` | categories, payee merges/renames, duplicate suggestions, user rules |
 | `dashboard.py`, `printing.py` | the overview payload shared by app and PDF; PDF printing through Edge/Chrome/Chromium |
 | `server.py`, `web/` | local HTTP API (token, host check, CSP) and the single-page app (`core.js`: API, pickers, side panel, palette, routing; `views.js`: screens; `charts.js`, `overview.js`: charts and the overview shared with the PDF) |
 | `demo.py` | synthetic statements in every format (also the test fixtures) |
+| `evals/` (repo root) | measures `fin ask` against a text-to-SQL baseline |
 
 Run tests with `"%LOCALAPPDATA%\fintrack\venv\Scripts\python.exe" -m pytest` on Windows and
 `.venv/bin/python -m pytest` on Linux and macOS.

@@ -1,0 +1,2544 @@
+{
+ "run": {
+  "date": "2026-12-22",
+  "fintrack": "0.1.0",
+  "questions": "held-out",
+  "data": "fintrack.demo.generate(), 1100 synthetic transactions",
+  "today_in_the_questions": "2026-11-16",
+  "model": {
+   "model": "qwen2.5:3b",
+   "digest": "357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b",
+   "parameters": "3.1B",
+   "quantization": "Q4_K_M",
+   "ollama": "0.32.15",
+   "on_gpu_pct": 100,
+   "num_ctx": 4096,
+   "ollama_settings": {
+    "OLLAMA_FLASH_ATTENTION": "1",
+    "OLLAMA_KV_CACHE_TYPE": "q8_0",
+    "OLLAMA_NUM_PARALLEL": "1"
+   }
+  },
+  "machine": {
+   "system": "Windows 11 Home Single Language",
+   "processor": "AMD Ryzen 5 5600H with Radeon Graphics",
+   "ram_gb": 7.4,
+   "graphics": "AMD Radeon(TM) Graphics, Radeon RX 5500M"
+  }
+ },
+ "summary": {
+  "form": {
+   "questions": 40,
+   "correct": 25,
+   "partial": 5,
+   "wrong": 10,
+   "no answer": 0,
+   "median_seconds": 1.13,
+   "p95_seconds": 1.29,
+   "calls_per_question": 1,
+   "prompt_tokens_per_call": 1096,
+   "output_tokens_per_question": 49,
+   "correct_by_type": {
+    "totals": "5/5",
+    "categories": "5/5",
+    "payees": "4/5",
+    "comparisons": "4/5",
+    "top N": "4/5",
+    "periods": "3/5",
+    "two-part": "0/5",
+    "free-form": "0/5"
+   }
+  },
+  "sql": {
+   "questions": 40,
+   "correct": 25,
+   "partial": 1,
+   "wrong": 11,
+   "no answer": 3,
+   "median_seconds": 1.04,
+   "p95_seconds": 4.13,
+   "calls_per_question": 1.15,
+   "prompt_tokens_per_call": 1124,
+   "output_tokens_per_question": 61,
+   "correct_by_type": {
+    "totals": "4/5",
+    "categories": "4/5",
+    "payees": "3/5",
+    "comparisons": "2/5",
+    "top N": "4/5",
+    "periods": "2/5",
+    "two-part": "3/5",
+    "free-form": "3/5"
+   }
+  }
+ },
+ "answers": {
+  "form": [
+   {
+    "id": "total-6",
+    "type": "totals",
+    "question": "Total spending in March 2026?",
+    "verdict": "correct",
+    "seconds": 1.07,
+    "calls": 1,
+    "prompt_tokens": 1090,
+    "output_tokens": 48,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026-03",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending in Mar 2026: ₹79,382.",
+    "sql": "SELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-03-01' AND '2026-03-31'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Spending": 79382.0
+     }
+    ]
+   },
+   {
+    "id": "total-7",
+    "type": "totals",
+    "question": "What did I earn in December 2025?",
+    "verdict": "correct",
+    "seconds": 1.11,
+    "calls": 1,
+    "prompt_tokens": 1092,
+    "output_tokens": 47,
+    "answered_with": "structured",
+    "form": {
+     "metric": "income",
+     "period": "2025-12",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Income in Dec 2025: ₹96,345.",
+    "sql": "SELECT ROUND(SUM(income), 0) AS value FROM txns WHERE date BETWEEN '2025-12-01' AND '2025-12-31'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Income": 96345.0
+     }
+    ]
+   },
+   {
+    "id": "total-8",
+    "type": "totals",
+    "question": "How much did I manage to save in 2025?",
+    "verdict": "correct",
+    "seconds": 1.07,
+    "calls": 1,
+    "prompt_tokens": 1094,
+    "output_tokens": 45,
+    "answered_with": "structured",
+    "form": {
+     "metric": "savings",
+     "period": "2025",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Savings from 1 Apr 2025 to 31 Dec 2025: ₹49,519.",
+    "sql": "SELECT ROUND(SUM(income) - SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2025-04-01' AND '2025-12-31'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Savings": 49519.0
+     }
+    ]
+   },
+   {
+    "id": "total-9",
+    "type": "totals",
+    "question": "What was my savings rate in June 2026?",
+    "verdict": "correct",
+    "seconds": 1.15,
+    "calls": 1,
+    "prompt_tokens": 1093,
+    "output_tokens": 49,
+    "answered_with": "structured",
+    "form": {
+     "metric": "savings_rate",
+     "period": "2026-06",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Savings rate in Jun 2026: 33.8%.",
+    "sql": "SELECT ROUND(100.0 * (SUM(income) - SUM(spend)) / NULLIF(SUM(income), 0), 1) AS value FROM txns WHERE date BETWEEN '2026-06-01' AND '2026-06-30'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Savings rate": 33.8
+     }
+    ]
+   },
+   {
+    "id": "total-10",
+    "type": "totals",
+    "question": "What was my account balance at the end of June 2026?",
+    "verdict": "correct",
+    "seconds": 1.11,
+    "calls": 1,
+    "prompt_tokens": 1096,
+    "output_tokens": 47,
+    "answered_with": "structured",
+    "form": {
+     "metric": "balance",
+     "period": "2026-06",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Balance on 30 Jun 2026: ₹1,71,403.",
+    "sql": "SELECT account, balance FROM (SELECT account, balance, ROW_NUMBER() OVER (PARTITION BY account ORDER BY date DESC, day_seq DESC) AS rn FROM txns WHERE date <= '2026-06-30' AND balance IS NOT NULL) WHERE rn = 1",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "account": "KOTAK-4321",
+      "balance": 171403.11
+     }
+    ]
+   },
+   {
+    "id": "category-6",
+    "type": "categories",
+    "question": "What did I spend on medicines and health in 2026?",
+    "verdict": "correct",
+    "seconds": 1.15,
+    "calls": 1,
+    "prompt_tokens": 1095,
+    "output_tokens": 49,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [
+      "Health & Medical"
+     ],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending on Health & Medical from 1 Jan 2026 to 31 Oct 2026: ₹5,878.",
+    "sql": "SELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-01-01' AND '2026-10-31' AND category IN ('Health & Medical')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Spending": 5878.0
+     }
+    ]
+   },
+   {
+    "id": "category-7",
+    "type": "categories",
+    "question": "How much have insurance premiums cost me in total?",
+    "verdict": "correct",
+    "seconds": 1.01,
+    "calls": 1,
+    "prompt_tokens": 1090,
+    "output_tokens": 44,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "all",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [
+      "Insurance"
+     ],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending on Insurance across all your data: ₹37,000.",
+    "sql": "SELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2025-04-01' AND '2026-10-31' AND category IN ('Insurance')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Spending": 37000.0
+     }
+    ]
+   },
+   {
+    "id": "category-8",
+    "type": "categories",
+    "question": "Show me what I spent on each category in FY2025-26",
+    "verdict": "correct",
+    "seconds": 1.12,
+    "calls": 1,
+    "prompt_tokens": 1097,
+    "output_tokens": 49,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "FY2025-26",
+     "compare": "none",
+     "group_by": "category",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending by category in FY 2025-26: Rent & Home (₹2,64,000), People (₹1,39,905), Credit Card Bill (₹1,26,450); 17 in all, totalling ₹10,50,808.",
+    "sql": "SELECT category AS category, ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2025-04-01' AND '2026-03-31' GROUP BY category HAVING value <> 0 ORDER BY value DESC",
+    "error": "",
+    "rows": 17,
+    "table": [
+     {
+      "Category": "Rent & Home",
+      "Spending": 264000.0
+     },
+     {
+      "Category": "People",
+      "Spending": 139905.0
+     },
+     {
+      "Category": "Credit Card Bill",
+      "Spending": 126450.0
+     },
+     {
+      "Category": "Shopping",
+      "Spending": 118769.0
+     },
+     {
+      "Category": "Groceries",
+      "Spending": 99435.0
+     },
+     {
+      "Category": "Food & Dining",
+      "Spending": 66472.0
+     },
+     {
+      "Category": "Cash Withdrawal",
+      "Spending": 65000.0
+     },
+     {
+      "Category": "Transport",
+      "Spending": 35988.0
+     },
+     {
+      "Category": "Fuel",
+      "Spending": 34000.0
+     },
+     {
+      "Category": "Mobile & Internet",
+      "Spending": 19896.0
+     },
+     {
+      "Category": "Travel",
+      "Spending": 19299.0
+     },
+     {
+      "Category": "Bills & Utilities",
+      "Spending": 19185.0
+     }
+    ]
+   },
+   {
+    "id": "category-9",
+    "type": "categories",
+    "question": "My electricity bill for each month of 2026",
+    "verdict": "correct",
+    "seconds": 1.21,
+    "calls": 1,
+    "prompt_tokens": 1092,
+    "output_tokens": 50,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026",
+     "compare": "none",
+     "group_by": "month",
+     "categories": [
+      "Bills & Utilities"
+     ],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending on Bills & Utilities by month from 1 Jan 2026 to 31 Oct 2026: highest Jun 2026 (₹2,338), lowest Feb 2026 (₹1,214), average ₹1,606.",
+    "sql": "SELECT month AS month, ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-01-01' AND '2026-10-31' AND category IN ('Bills & Utilities') GROUP BY month ORDER BY month",
+    "error": "",
+    "rows": 10,
+    "table": [
+     {
+      "Month": "Jan 2026",
+      "Spending": 1416.0
+     },
+     {
+      "Month": "Feb 2026",
+      "Spending": 1214.0
+     },
+     {
+      "Month": "Mar 2026",
+      "Spending": 1264.0
+     },
+     {
+      "Month": "Apr 2026",
+      "Spending": 2070.0
+     },
+     {
+      "Month": "May 2026",
+      "Spending": 2098.0
+     },
+     {
+      "Month": "Jun 2026",
+      "Spending": 2338.0
+     },
+     {
+      "Month": "Jul 2026",
+      "Spending": 1297.0
+     },
+     {
+      "Month": "Aug 2026",
+      "Spending": 1455.0
+     },
+     {
+      "Month": "Sep 2026",
+      "Spending": 1418.0
+     },
+     {
+      "Month": "Oct 2026",
+      "Spending": 1485.0
+     }
+    ]
+   },
+   {
+    "id": "category-10",
+    "type": "categories",
+    "question": "How much did I spend on travel in FY2025-26?",
+    "verdict": "correct",
+    "seconds": 1.15,
+    "calls": 1,
+    "prompt_tokens": 1097,
+    "output_tokens": 51,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "FY2025-26",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [
+      "Travel"
+     ],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending on Travel in FY 2025-26: ₹19,299.",
+    "sql": "SELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2025-04-01' AND '2026-03-31' AND category IN ('Travel')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Spending": 19299.0
+     }
+    ]
+   },
+   {
+    "id": "payee-6",
+    "type": "payees",
+    "question": "How much money have I sent to Sunita Mehta in 2026?",
+    "verdict": "correct",
+    "seconds": 1.19,
+    "calls": 1,
+    "prompt_tokens": 1099,
+    "output_tokens": 52,
+    "answered_with": "structured",
+    "form": {
+     "metric": "money_out",
+     "period": "2026",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [
+      "SUNITA MEHTA"
+     ],
+     "top": 0
+    },
+    "sentence": "Money out with Sunita Mehta from 1 Jan 2026 to 31 Oct 2026: ₹1,00,000.",
+    "sql": "SELECT ROUND(SUM(CASE WHEN kind <> 'transfer' THEN debit ELSE 0 END), 0) AS value FROM txns WHERE date BETWEEN '2026-01-01' AND '2026-10-31' AND (UPPER(counterparty) LIKE '%SUNITA MEHTA%' OR UPPER(narration) LIKE '%SUNITA MEHTA%')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Money out": 100000.0
+     }
+    ]
+   },
+   {
+    "id": "payee-7",
+    "type": "payees",
+    "question": "How often did I order from Zepto in 2026?",
+    "verdict": "correct",
+    "seconds": 1.13,
+    "calls": 1,
+    "prompt_tokens": 1095,
+    "output_tokens": 49,
+    "answered_with": "structured",
+    "form": {
+     "metric": "count",
+     "period": "2026",
+     "compare": "none",
+     "group_by": "payee",
+     "categories": [],
+     "payees": [
+      "ZEPTO"
+     ],
+     "top": 0
+    },
+    "sentence": "Transactions with Zepto by payee from 1 Jan 2026 to 31 Oct 2026: Zepto Marketplace (14).",
+    "sql": "SELECT counterparty AS payee, COUNT(*) AS value FROM txns WHERE date BETWEEN '2026-01-01' AND '2026-10-31' AND (UPPER(counterparty) LIKE '%ZEPTO%' OR UPPER(narration) LIKE '%ZEPTO%') GROUP BY counterparty HAVING value <> 0 ORDER BY value DESC",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Payee": "Zepto Marketplace",
+      "Transactions": 14
+     }
+    ]
+   },
+   {
+    "id": "payee-8",
+    "type": "payees",
+    "question": "What's the total I've paid BESCOM?",
+    "verdict": "correct",
+    "seconds": 1.05,
+    "calls": 1,
+    "prompt_tokens": 1091,
+    "output_tokens": 46,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "all",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [
+      "BESCOM"
+     ],
+     "top": 0
+    },
+    "sentence": "Paid to BESCOM across all your data: ₹31,346.",
+    "sql": "SELECT ROUND(SUM(debit), 0) AS value FROM txns WHERE date BETWEEN '2025-04-01' AND '2026-10-31' AND (UPPER(counterparty) LIKE '%BESCOM%' OR UPPER(narration) LIKE '%BESCOM%')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Paid": 31346.0
+     }
+    ]
+   },
+   {
+    "id": "payee-9",
+    "type": "payees",
+    "question": "What do I pay Swiggy Instamart on average per order?",
+    "verdict": "wrong",
+    "seconds": 1.16,
+    "calls": 1,
+    "prompt_tokens": 1095,
+    "output_tokens": 50,
+    "answered_with": "structured",
+    "form": {
+     "metric": "average_payment",
+     "period": "this-month",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [
+      "SWIGGY INSTAMART"
+     ],
+     "top": 0
+    },
+    "sentence": "No statements for November 2026 yet, so this uses October 2026 (your latest data). Average payment with Swiggy Instamart in Oct 2026: ₹1,096.",
+    "sql": "SELECT ROUND(AVG(CASE WHEN debit > 0 THEN debit END), 0) AS value FROM txns WHERE date BETWEEN '2026-10-01' AND '2026-10-31' AND (UPPER(counterparty) LIKE '%SWIGGY INSTAMART%' OR UPPER(narration) LIKE '%SWIGGY INSTAMART%')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Average payment": 1096.0
+     }
+    ]
+   },
+   {
+    "id": "payee-10",
+    "type": "payees",
+    "question": "How much did I spend at Amazon in November 2025?",
+    "verdict": "correct",
+    "seconds": 1.23,
+    "calls": 1,
+    "prompt_tokens": 1095,
+    "output_tokens": 52,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2025-11",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [
+      "AMAZON"
+     ],
+     "top": 0
+    },
+    "sentence": "Paid to Amazon in Nov 2025: ₹76,318.",
+    "sql": "SELECT ROUND(SUM(debit), 0) AS value FROM txns WHERE date BETWEEN '2025-11-01' AND '2025-11-30' AND (UPPER(counterparty) LIKE '%AMAZON%' OR UPPER(narration) LIKE '%AMAZON%')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Paid": 76318.0
+     }
+    ]
+   },
+   {
+    "id": "compare-6",
+    "type": "comparisons",
+    "question": "Blinkit or Zepto: where did I spend more in 2026?",
+    "verdict": "correct",
+    "seconds": 1.25,
+    "calls": 1,
+    "prompt_tokens": 1099,
+    "output_tokens": 55,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026",
+     "compare": "none",
+     "group_by": "payee",
+     "categories": [],
+     "payees": [
+      "BLINKIT",
+      "ZEPTO"
+     ],
+     "top": 0
+    },
+    "sentence": "Paid to Blinkit, Zepto by payee from 1 Jan 2026 to 31 Oct 2026: Blinkit (₹13,614), Zepto Marketplace (₹12,801).",
+    "sql": "SELECT counterparty AS payee, ROUND(SUM(debit), 0) AS value FROM txns WHERE date BETWEEN '2026-01-01' AND '2026-10-31' AND (UPPER(counterparty) LIKE '%BLINKIT%' OR UPPER(narration) LIKE '%BLINKIT%' OR UPPER(counterparty) LIKE '%ZEPTO%' OR UPPER(narration) LIKE '%ZEPTO%') GROUP BY counterparty HAVING value <> 0 ORDER BY value DESC",
+    "error": "",
+    "rows": 2,
+    "table": [
+     {
+      "Payee": "Blinkit",
+      "Paid": 13614.0
+     },
+     {
+      "Payee": "Zepto Marketplace",
+      "Paid": 12801.0
+     }
+    ]
+   },
+   {
+    "id": "compare-7",
+    "type": "comparisons",
+    "question": "Compare my food spending in August 2026 with August 2025",
+    "verdict": "correct",
+    "seconds": 1.28,
+    "calls": 1,
+    "prompt_tokens": 1098,
+    "output_tokens": 55,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026-08",
+     "compare": "same_period_last_year",
+     "group_by": "none",
+     "categories": [
+      "Food & Dining"
+     ],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending on Food & Dining: ₹3,726 in Aug 2026, compared with ₹5,477 in Aug 2025 (down 32%).",
+    "sql": "SELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-08-01' AND '2026-08-31' AND category IN ('Food & Dining')\nSELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2025-08-01' AND '2025-08-31' AND category IN ('Food & Dining')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Aug 2026": 3726.0,
+      "Aug 2025": 5477.0,
+      "change_pct": -31.9700566003
+     }
+    ]
+   },
+   {
+    "id": "compare-8",
+    "type": "comparisons",
+    "question": "How much did I spend in July 2026 compared with June 2026?",
+    "verdict": "correct",
+    "seconds": 1.18,
+    "calls": 1,
+    "prompt_tokens": 1101,
+    "output_tokens": 49,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026-07",
+     "compare": "previous_period",
+     "group_by": "none",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending: ₹99,647 in Jul 2026, compared with ₹69,801 in Jun 2026 (up 43%).",
+    "sql": "SELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-07-01' AND '2026-07-31'\nSELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-06-01' AND '2026-06-30'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Jul 2026": 99647.0,
+      "Jun 2026": 69801.0,
+      "change_pct": 42.7586997321
+     }
+    ]
+   },
+   {
+    "id": "compare-9",
+    "type": "comparisons",
+    "question": "Compare what I spent on shopping in Q2 2026 and in Q1 2026",
+    "verdict": "partial",
+    "seconds": 1.28,
+    "calls": 1,
+    "prompt_tokens": 1103,
+    "output_tokens": 53,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "Q2-2026",
+     "compare": "same_period_last_year",
+     "group_by": "none",
+     "categories": [
+      "Shopping"
+     ],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending on Shopping: ₹15,857 in Q2 2026, compared with ₹9,889 in Q2 2025 (up 60%).",
+    "sql": "SELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-04-01' AND '2026-06-30' AND category IN ('Shopping')\nSELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2025-04-01' AND '2025-06-30' AND category IN ('Shopping')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Q2 2026": 15857.0,
+      "Q2 2025": 9889.0,
+      "change_pct": 60.3498837092
+     }
+    ]
+   },
+   {
+    "id": "compare-10",
+    "type": "comparisons",
+    "question": "Swiggy vs Zomato spending in 2026",
+    "verdict": "correct",
+    "seconds": 1.26,
+    "calls": 1,
+    "prompt_tokens": 1094,
+    "output_tokens": 55,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026",
+     "compare": "none",
+     "group_by": "payee",
+     "categories": [],
+     "payees": [
+      "SWIGGY",
+      "ZOMATO"
+     ],
+     "top": 0
+    },
+    "sentence": "Paid to Swiggy, Zomato by payee from 1 Jan 2026 to 31 Oct 2026: Swiggy (₹20,255), Swiggy Instamart (₹12,564), Zomato (₹7,540).",
+    "sql": "SELECT counterparty AS payee, ROUND(SUM(debit), 0) AS value FROM txns WHERE date BETWEEN '2026-01-01' AND '2026-10-31' AND (UPPER(counterparty) LIKE '%SWIGGY%' OR UPPER(narration) LIKE '%SWIGGY%' OR UPPER(counterparty) LIKE '%ZOMATO%' OR UPPER(narration) LIKE '%ZOMATO%') GROUP BY counterparty HAVING value <> 0 ORDER BY value DESC",
+    "error": "",
+    "rows": 3,
+    "table": [
+     {
+      "Payee": "Swiggy",
+      "Paid": 20255.0
+     },
+     {
+      "Payee": "Swiggy Instamart",
+      "Paid": 12564.0
+     },
+     {
+      "Payee": "Zomato",
+      "Paid": 7540.0
+     }
+    ]
+   },
+   {
+    "id": "top-6",
+    "type": "top N",
+    "question": "Top 3 categories in September 2026 by spending",
+    "verdict": "correct",
+    "seconds": 1.13,
+    "calls": 1,
+    "prompt_tokens": 1093,
+    "output_tokens": 48,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026-09",
+     "compare": "none",
+     "group_by": "category",
+     "categories": [],
+     "payees": [],
+     "top": 3
+    },
+    "sentence": "Spending by category in Sep 2026: Rent & Home (₹22,000), People (₹11,736), Groceries (₹10,485).",
+    "sql": "SELECT category AS category, ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-09-01' AND '2026-09-30' GROUP BY category HAVING value <> 0 ORDER BY value DESC LIMIT 3",
+    "error": "",
+    "rows": 3,
+    "table": [
+     {
+      "Category": "Rent & Home",
+      "Spending": 22000.0
+     },
+     {
+      "Category": "People",
+      "Spending": 11736.0
+     },
+     {
+      "Category": "Groceries",
+      "Spending": 10485.0
+     }
+    ]
+   },
+   {
+    "id": "top-7",
+    "type": "top N",
+    "question": "My 5 biggest payees by amount spent in 2026",
+    "verdict": "correct",
+    "seconds": 1.1,
+    "calls": 1,
+    "prompt_tokens": 1095,
+    "output_tokens": 46,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026",
+     "compare": "none",
+     "group_by": "payee",
+     "categories": [],
+     "payees": [],
+     "top": 5
+    },
+    "sentence": "Spending by payee from 1 Jan 2026 to 31 Oct 2026: Ramesh Kumar (₹2,20,000), CRED Club (₹1,00,500), Sunita Mehta (₹1,00,000).",
+    "sql": "SELECT counterparty AS payee, ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-01-01' AND '2026-10-31' GROUP BY counterparty HAVING value <> 0 ORDER BY value DESC LIMIT 5",
+    "error": "",
+    "rows": 5,
+    "table": [
+     {
+      "Payee": "Ramesh Kumar",
+      "Spending": 220000.0
+     },
+     {
+      "Payee": "CRED Club",
+      "Spending": 100500.0
+     },
+     {
+      "Payee": "Sunita Mehta",
+      "Spending": 100000.0
+     },
+     {
+      "Payee": "ATM Cash",
+      "Spending": 48000.0
+     },
+     {
+      "Payee": "Avenue Supermarts",
+      "Spending": 37633.0
+     }
+    ]
+   },
+   {
+    "id": "top-8",
+    "type": "top N",
+    "question": "Which month did I spend the least in?",
+    "verdict": "correct",
+    "seconds": 0.96,
+    "calls": 1,
+    "prompt_tokens": 1089,
+    "output_tokens": 42,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "all",
+     "compare": "none",
+     "group_by": "month",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending by month across all your data: highest Nov 2025 (₹1,58,556), lowest Jun 2026 (₹69,801), average ₹85,789.",
+    "sql": "SELECT month AS month, ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2025-04-01' AND '2026-10-31' GROUP BY month ORDER BY month",
+    "error": "",
+    "rows": 19,
+    "table": [
+     {
+      "Month": "Apr 2025",
+      "Spending": 77383.0
+     },
+     {
+      "Month": "May 2025",
+      "Spending": 75659.0
+     },
+     {
+      "Month": "Jun 2025",
+      "Spending": 75999.0
+     },
+     {
+      "Month": "Jul 2025",
+      "Spending": 96648.0
+     },
+     {
+      "Month": "Aug 2025",
+      "Spending": 84017.0
+     },
+     {
+      "Month": "Sep 2025",
+      "Spending": 81465.0
+     },
+     {
+      "Month": "Oct 2025",
+      "Spending": 81117.0
+     },
+     {
+      "Month": "Nov 2025",
+      "Spending": 158556.0
+     },
+     {
+      "Month": "Dec 2025",
+      "Spending": 86313.0
+     },
+     {
+      "Month": "Jan 2026",
+      "Spending": 75654.0
+     },
+     {
+      "Month": "Feb 2026",
+      "Spending": 78616.0
+     },
+     {
+      "Month": "Mar 2026",
+      "Spending": 79382.0
+     }
+    ]
+   },
+   {
+    "id": "top-9",
+    "type": "top N",
+    "question": "What are the 2 grocery shops I spend the most at?",
+    "verdict": "correct",
+    "seconds": 1.1,
+    "calls": 1,
+    "prompt_tokens": 1093,
+    "output_tokens": 46,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "all",
+     "compare": "none",
+     "group_by": "payee",
+     "categories": [
+      "Groceries"
+     ],
+     "payees": [],
+     "top": 2
+    },
+    "sentence": "Spending on Groceries by payee across all your data: Avenue Supermarts (₹75,005), Zepto Marketplace (₹29,516).",
+    "sql": "SELECT counterparty AS payee, ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2025-04-01' AND '2026-10-31' AND category IN ('Groceries') GROUP BY counterparty HAVING value <> 0 ORDER BY value DESC LIMIT 2",
+    "error": "",
+    "rows": 2,
+    "table": [
+     {
+      "Payee": "Avenue Supermarts",
+      "Spending": 75005.0
+     },
+     {
+      "Payee": "Zepto Marketplace",
+      "Spending": 29516.0
+     }
+    ]
+   },
+   {
+    "id": "top-10",
+    "type": "top N",
+    "question": "Top 3 months for food spending in 2026",
+    "verdict": "partial",
+    "seconds": 1.15,
+    "calls": 1,
+    "prompt_tokens": 1093,
+    "output_tokens": 49,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026",
+     "compare": "none",
+     "group_by": "month",
+     "categories": [
+      "Food & Dining"
+     ],
+     "payees": [],
+     "top": 3
+    },
+    "sentence": "Spending on Food & Dining by month from 1 Jan 2026 to 31 Oct 2026: highest Feb 2026 (₹7,243), lowest Mar 2026 (₹3,537), average ₹5,433.",
+    "sql": "SELECT month AS month, ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-01-01' AND '2026-10-31' AND category IN ('Food & Dining') GROUP BY month ORDER BY month LIMIT 3",
+    "error": "",
+    "rows": 3,
+    "table": [
+     {
+      "Month": "Jan 2026",
+      "Spending": 5519.0
+     },
+     {
+      "Month": "Feb 2026",
+      "Spending": 7243.0
+     },
+     {
+      "Month": "Mar 2026",
+      "Spending": 3537.0
+     }
+    ]
+   },
+   {
+    "id": "period-6",
+    "type": "periods",
+    "question": "How much did I spend last quarter?",
+    "verdict": "correct",
+    "seconds": 0.98,
+    "calls": 1,
+    "prompt_tokens": 1088,
+    "output_tokens": 43,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "last-quarter",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending in Q3 2026: ₹2,56,168.",
+    "sql": "SELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-07-01' AND '2026-09-30'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Spending": 256168.0
+     }
+    ]
+   },
+   {
+    "id": "period-7",
+    "type": "periods",
+    "question": "What have I earned this financial year so far?",
+    "verdict": "correct",
+    "seconds": 0.98,
+    "calls": 1,
+    "prompt_tokens": 1090,
+    "output_tokens": 43,
+    "answered_with": "structured",
+    "form": {
+     "metric": "income",
+     "period": "this-fy",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Income from 1 Apr 2026 to 31 Oct 2026: ₹7,36,741.",
+    "sql": "SELECT ROUND(SUM(income), 0) AS value FROM txns WHERE date BETWEEN '2026-04-01' AND '2026-10-31'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Income": 736741.0
+     }
+    ]
+   },
+   {
+    "id": "period-8",
+    "type": "periods",
+    "question": "How much did I spend in the second quarter of FY2025-26?",
+    "verdict": "wrong",
+    "seconds": 1.1,
+    "calls": 1,
+    "prompt_tokens": 1099,
+    "output_tokens": 47,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2025-Q2",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending in Q2 2025: ₹2,29,041.",
+    "sql": "SELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2025-04-01' AND '2025-06-30'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Spending": 229041.0
+     }
+    ]
+   },
+   {
+    "id": "period-9",
+    "type": "periods",
+    "question": "What did I spend from 10 August to 20 September 2026?",
+    "verdict": "wrong",
+    "seconds": 1.39,
+    "calls": 1,
+    "prompt_tokens": 1100,
+    "output_tokens": 62,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026-08-10/2026-09-20",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending across all your data: ₹16,29,989.",
+    "sql": "SELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2025-04-01' AND '2026-10-31'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Spending": 1629989.0
+     }
+    ]
+   },
+   {
+    "id": "period-10",
+    "type": "periods",
+    "question": "How much did I spend on groceries in the last 3 months?",
+    "verdict": "correct",
+    "seconds": 1.15,
+    "calls": 1,
+    "prompt_tokens": 1094,
+    "output_tokens": 49,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "last-3-months",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [
+      "Groceries"
+     ],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending on Groceries in last 3 months: ₹28,753.",
+    "sql": "SELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-08-01' AND '2026-10-31' AND category IN ('Groceries')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Spending": 28753.0
+     }
+    ]
+   },
+   {
+    "id": "two-6",
+    "type": "two-part",
+    "question": "How much did I earn and how much did I spend in FY2025-26?",
+    "verdict": "wrong",
+    "seconds": 1.43,
+    "calls": 1,
+    "prompt_tokens": 1101,
+    "output_tokens": 59,
+    "answered_with": "structured",
+    "form": {
+     "metric": "income",
+     "period": "FY2025-26",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [
+      "Interest",
+      "Dividends",
+      "Other Income"
+     ],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Income from Interest, Dividends, Other Income in FY 2025-26: ₹10,995.",
+    "sql": "SELECT ROUND(SUM(income), 0) AS value FROM txns WHERE date BETWEEN '2025-04-01' AND '2026-03-31' AND category IN ('Interest', 'Dividends', 'Other Income')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Income": 10995.0
+     }
+    ]
+   },
+   {
+    "id": "two-7",
+    "type": "two-part",
+    "question": "What did I spend on fuel and on transport in July 2026?",
+    "verdict": "wrong",
+    "seconds": 1.21,
+    "calls": 1,
+    "prompt_tokens": 1097,
+    "output_tokens": 53,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026-07",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [
+      "Fuel",
+      "Transport"
+     ],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending on Fuel, Transport in Jul 2026: ₹5,076.",
+    "sql": "SELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-07-01' AND '2026-07-31' AND category IN ('Fuel', 'Transport')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Spending": 5076.0
+     }
+    ]
+   },
+   {
+    "id": "two-8",
+    "type": "two-part",
+    "question": "How many times did I order from Eatclub in 2026, and what did it cost in total?",
+    "verdict": "partial",
+    "seconds": 1.17,
+    "calls": 1,
+    "prompt_tokens": 1104,
+    "output_tokens": 49,
+    "answered_with": "structured",
+    "form": {
+     "metric": "count",
+     "period": "2026",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [
+      "EATCLUB"
+     ],
+     "top": 0
+    },
+    "sentence": "Transactions with Eatclub from 1 Jan 2026 to 31 Oct 2026: 27.",
+    "sql": "SELECT COUNT(*) AS value FROM txns WHERE date BETWEEN '2026-01-01' AND '2026-10-31' AND (UPPER(counterparty) LIKE '%EATCLUB%' OR UPPER(narration) LIKE '%EATCLUB%')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Transactions": 27
+     }
+    ]
+   },
+   {
+    "id": "two-9",
+    "type": "two-part",
+    "question": "What did I spend in September 2026, and how much of that was rent?",
+    "verdict": "partial",
+    "seconds": 1.16,
+    "calls": 1,
+    "prompt_tokens": 1100,
+    "output_tokens": 48,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026-09",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending in Sep 2026: ₹75,776.",
+    "sql": "SELECT ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-09-01' AND '2026-09-30'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Spending": 75776.0
+     }
+    ]
+   },
+   {
+    "id": "two-10",
+    "type": "two-part",
+    "question": "How much did I spend in 2026, and which month was the highest?",
+    "verdict": "partial",
+    "seconds": 1.01,
+    "calls": 1,
+    "prompt_tokens": 1099,
+    "output_tokens": 43,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "this-year",
+     "compare": "none",
+     "group_by": "month",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending by month from 1 Jan 2026 to 31 Oct 2026: highest Jul 2026 (₹99,647), lowest Jun 2026 (₹69,801), average ₹81,283.",
+    "sql": "SELECT month AS month, ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2026-01-01' AND '2026-10-31' GROUP BY month ORDER BY month",
+    "error": "",
+    "rows": 10,
+    "table": [
+     {
+      "Month": "Jan 2026",
+      "Spending": 75654.0
+     },
+     {
+      "Month": "Feb 2026",
+      "Spending": 78616.0
+     },
+     {
+      "Month": "Mar 2026",
+      "Spending": 79382.0
+     },
+     {
+      "Month": "Apr 2026",
+      "Spending": 77784.0
+     },
+     {
+      "Month": "May 2026",
+      "Spending": 93196.0
+     },
+     {
+      "Month": "Jun 2026",
+      "Spending": 69801.0
+     },
+     {
+      "Month": "Jul 2026",
+      "Spending": 99647.0
+     },
+     {
+      "Month": "Aug 2026",
+      "Spending": 80745.0
+     },
+     {
+      "Month": "Sep 2026",
+      "Spending": 75776.0
+     },
+     {
+      "Month": "Oct 2026",
+      "Spending": 82233.0
+     }
+    ]
+   },
+   {
+    "id": "free-6",
+    "type": "free-form",
+    "question": "What was my cheapest Uber ride in 2026?",
+    "verdict": "wrong",
+    "seconds": 1.12,
+    "calls": 1,
+    "prompt_tokens": 1093,
+    "output_tokens": 48,
+    "answered_with": "structured",
+    "form": {
+     "metric": "average_payment",
+     "period": "2026",
+     "compare": "none",
+     "group_by": "payee",
+     "categories": [],
+     "payees": [
+      "UBER"
+     ],
+     "top": 0
+    },
+    "sentence": "Average payment with Uber by payee from 1 Jan 2026 to 31 Oct 2026: Uber India (₹322).",
+    "sql": "SELECT counterparty AS payee, ROUND(AVG(CASE WHEN debit > 0 THEN debit END), 0) AS value FROM txns WHERE date BETWEEN '2026-01-01' AND '2026-10-31' AND (UPPER(counterparty) LIKE '%UBER%' OR UPPER(narration) LIKE '%UBER%') GROUP BY counterparty HAVING value <> 0 ORDER BY value DESC",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Payee": "Uber India",
+      "Average payment": 322.0
+     }
+    ]
+   },
+   {
+    "id": "free-7",
+    "type": "free-form",
+    "question": "How many payments of more than ₹5,000 did I make in September 2026?",
+    "verdict": "wrong",
+    "seconds": 1.14,
+    "calls": 1,
+    "prompt_tokens": 1103,
+    "output_tokens": 47,
+    "answered_with": "structured",
+    "form": {
+     "metric": "count",
+     "period": "2026-09",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Transactions in Sep 2026: 62.",
+    "sql": "SELECT COUNT(*) AS value FROM txns WHERE date BETWEEN '2026-09-01' AND '2026-09-30'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Transactions": 62
+     }
+    ]
+   },
+   {
+    "id": "free-8",
+    "type": "free-form",
+    "question": "What share of my 2026 income did I invest?",
+    "verdict": "wrong",
+    "seconds": 1.04,
+    "calls": 1,
+    "prompt_tokens": 1094,
+    "output_tokens": 43,
+    "answered_with": "structured",
+    "form": {
+     "metric": "invested",
+     "period": "this-year",
+     "compare": "none",
+     "group_by": "none",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Invested from 1 Jan 2026 to 31 Oct 2026: ₹1,00,000.",
+    "sql": "SELECT ROUND(SUM(invest), 0) AS value FROM txns WHERE date BETWEEN '2026-01-01' AND '2026-10-31'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "Invested": 100000.0
+     }
+    ]
+   },
+   {
+    "id": "free-9",
+    "type": "free-form",
+    "question": "How much have I spent on Sundays in 2026?",
+    "verdict": "wrong",
+    "seconds": 1.11,
+    "calls": 1,
+    "prompt_tokens": 1094,
+    "output_tokens": 48,
+    "answered_with": "structured",
+    "form": {
+     "metric": "spend",
+     "period": "2026-W41",
+     "compare": "none",
+     "group_by": "month",
+     "categories": [],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Spending by month across all your data: highest Nov 2025 (₹1,58,556), lowest Jun 2026 (₹69,801), average ₹85,789.",
+    "sql": "SELECT month AS month, ROUND(SUM(spend), 0) AS value FROM txns WHERE date BETWEEN '2025-04-01' AND '2026-10-31' GROUP BY month ORDER BY month",
+    "error": "",
+    "rows": 19,
+    "table": [
+     {
+      "Month": "Apr 2025",
+      "Spending": 77383.0
+     },
+     {
+      "Month": "May 2025",
+      "Spending": 75659.0
+     },
+     {
+      "Month": "Jun 2025",
+      "Spending": 75999.0
+     },
+     {
+      "Month": "Jul 2025",
+      "Spending": 96648.0
+     },
+     {
+      "Month": "Aug 2025",
+      "Spending": 84017.0
+     },
+     {
+      "Month": "Sep 2025",
+      "Spending": 81465.0
+     },
+     {
+      "Month": "Oct 2025",
+      "Spending": 81117.0
+     },
+     {
+      "Month": "Nov 2025",
+      "Spending": 158556.0
+     },
+     {
+      "Month": "Dec 2025",
+      "Spending": 86313.0
+     },
+     {
+      "Month": "Jan 2026",
+      "Spending": 75654.0
+     },
+     {
+      "Month": "Feb 2026",
+      "Spending": 78616.0
+     },
+     {
+      "Month": "Mar 2026",
+      "Spending": 79382.0
+     }
+    ]
+   },
+   {
+    "id": "free-10",
+    "type": "free-form",
+    "question": "How many different places did I buy food from in 2026?",
+    "verdict": "wrong",
+    "seconds": 1.13,
+    "calls": 1,
+    "prompt_tokens": 1096,
+    "output_tokens": 49,
+    "answered_with": "structured",
+    "form": {
+     "metric": "count",
+     "period": "2026",
+     "compare": "none",
+     "group_by": "payee",
+     "categories": [
+      "Food & Dining"
+     ],
+     "payees": [],
+     "top": 0
+    },
+    "sentence": "Transactions in Food & Dining by payee from 1 Jan 2026 to 31 Oct 2026: Swiggy (44), Eatclub Brands (27), Zomato (16).",
+    "sql": "SELECT counterparty AS payee, COUNT(*) AS value FROM txns WHERE date BETWEEN '2026-01-01' AND '2026-10-31' AND category IN ('Food & Dining') GROUP BY counterparty HAVING value <> 0 ORDER BY value DESC",
+    "error": "",
+    "rows": 7,
+    "table": [
+     {
+      "Payee": "Swiggy",
+      "Transactions": 44
+     },
+     {
+      "Payee": "Eatclub Brands",
+      "Transactions": 27
+     },
+     {
+      "Payee": "Zomato",
+      "Transactions": 16
+     },
+     {
+      "Payee": "Chai Point",
+      "Transactions": 11
+     },
+     {
+      "Payee": "Third Wave Coffee",
+      "Transactions": 5
+     },
+     {
+      "Payee": "Truffles Cafe",
+      "Transactions": 2
+     },
+     {
+      "Payee": "Meghana Foods",
+      "Transactions": 2
+     }
+    ]
+   }
+  ],
+  "sql": [
+   {
+    "id": "total-6",
+    "type": "totals",
+    "question": "Total spending in March 2026?",
+    "verdict": "correct",
+    "seconds": 0.91,
+    "calls": 1,
+    "prompt_tokens": 1096,
+    "output_tokens": 39,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE year = 2026 AND month = '2026-03'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_spent": 79382.0
+     }
+    ]
+   },
+   {
+    "id": "total-7",
+    "type": "totals",
+    "question": "What did I earn in December 2025?",
+    "verdict": "correct",
+    "seconds": 0.98,
+    "calls": 1,
+    "prompt_tokens": 1098,
+    "output_tokens": 40,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(income)) AS total_earnings FROM txns WHERE year = 2025 AND month = '2025-12'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_earnings": 96345.0
+     }
+    ]
+   },
+   {
+    "id": "total-8",
+    "type": "totals",
+    "question": "How much did I manage to save in 2025?",
+    "verdict": "correct",
+    "seconds": 1.0,
+    "calls": 1,
+    "prompt_tokens": 1100,
+    "output_tokens": 41,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(CASE WHEN year = 2025 THEN income - spend ELSE 0 END)) AS total_savings_2025 FROM txns",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_savings_2025": 49519.0
+     }
+    ]
+   },
+   {
+    "id": "total-9",
+    "type": "totals",
+    "question": "What was my savings rate in June 2026?",
+    "verdict": "correct",
+    "seconds": 1.31,
+    "calls": 1,
+    "prompt_tokens": 1099,
+    "output_tokens": 58,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(100.0 * (SUM(income) - SUM(spend)) / SUM(income), 1) AS savings_rate FROM txns WHERE year = 2026 AND month = '2026-06'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "savings_rate": 33.8
+     }
+    ]
+   },
+   {
+    "id": "total-10",
+    "type": "totals",
+    "question": "What was my account balance at the end of June 2026?",
+    "verdict": "wrong",
+    "seconds": 0.77,
+    "calls": 1,
+    "prompt_tokens": 1102,
+    "output_tokens": 29,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(balance)) AS end_balance FROM txns WHERE month = '2026-06'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "end_balance": 10166824.0
+     }
+    ]
+   },
+   {
+    "id": "category-6",
+    "type": "categories",
+    "question": "What did I spend on medicines and health in 2026?",
+    "verdict": "correct",
+    "seconds": 0.9,
+    "calls": 1,
+    "prompt_tokens": 1101,
+    "output_tokens": 36,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE category = 'Health & Medical' AND year = 2026",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_spent": 5878.0
+     }
+    ]
+   },
+   {
+    "id": "category-7",
+    "type": "categories",
+    "question": "How much have insurance premiums cost me in total?",
+    "verdict": "correct",
+    "seconds": 0.83,
+    "calls": 1,
+    "prompt_tokens": 1096,
+    "output_tokens": 34,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(spend)) AS total_insurance_premiums FROM txns WHERE category = 'Insurance' AND kind = 'expense'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_insurance_premiums": 37000.0
+     }
+    ]
+   },
+   {
+    "id": "category-8",
+    "type": "categories",
+    "question": "Show me what I spent on each category in FY2025-26",
+    "verdict": "correct",
+    "seconds": 1.03,
+    "calls": 1,
+    "prompt_tokens": 1103,
+    "output_tokens": 44,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT category, ROUND(SUM(spend)) AS total_spent FROM txns WHERE fy = 'FY2025-26' GROUP BY category ORDER BY total_spent DESC",
+    "error": "",
+    "rows": 23,
+    "table": [
+     {
+      "category": "Rent & Home",
+      "total_spent": 264000.0
+     },
+     {
+      "category": "People",
+      "total_spent": 139905.0
+     },
+     {
+      "category": "Credit Card Bill",
+      "total_spent": 126450.0
+     },
+     {
+      "category": "Shopping",
+      "total_spent": 118769.0
+     },
+     {
+      "category": "Groceries",
+      "total_spent": 99435.0
+     },
+     {
+      "category": "Food & Dining",
+      "total_spent": 66472.0
+     },
+     {
+      "category": "Cash Withdrawal",
+      "total_spent": 65000.0
+     },
+     {
+      "category": "Transport",
+      "total_spent": 35988.0
+     },
+     {
+      "category": "Fuel",
+      "total_spent": 34000.0
+     },
+     {
+      "category": "Mobile & Internet",
+      "total_spent": 19896.0
+     },
+     {
+      "category": "Travel",
+      "total_spent": 19299.0
+     },
+     {
+      "category": "Bills & Utilities",
+      "total_spent": 19185.0
+     }
+    ]
+   },
+   {
+    "id": "category-9",
+    "type": "categories",
+    "question": "My electricity bill for each month of 2026",
+    "verdict": "no answer",
+    "seconds": 9.3,
+    "calls": 3,
+    "prompt_tokens": 3748,
+    "output_tokens": 443,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT month, ROUND(SUM(spend)) AS total_bill FROM txns WHERE (month = '2026-01' OR month = '2026-02' OR month = '2026-03' OR month = '2026-04' OR month = '2026-05' OR month = '2026-06' OR month = '2026-07' OR month = '2026-08' OR month = '2026-09' OR month = '2026-10' OR month = '2026-11' OR month = '2026-12') AND category = 'Bills & Utilities' AND counterparty LIKE '%ELECTRICITY%' AND year = 2026 GROUP BY month",
+    "error": "",
+    "rows": 0,
+    "table": []
+   },
+   {
+    "id": "category-10",
+    "type": "categories",
+    "question": "How much did I spend on travel in FY2025-26?",
+    "verdict": "correct",
+    "seconds": 0.94,
+    "calls": 1,
+    "prompt_tokens": 1103,
+    "output_tokens": 39,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(spend)) AS total_travel_spent FROM txns WHERE fy = 'FY2025-26' AND category = 'Travel'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_travel_spent": 19299.0
+     }
+    ]
+   },
+   {
+    "id": "payee-6",
+    "type": "payees",
+    "question": "How much money have I sent to Sunita Mehta in 2026?",
+    "verdict": "correct",
+    "seconds": 1.17,
+    "calls": 1,
+    "prompt_tokens": 1105,
+    "output_tokens": 51,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(amount)) AS total_sent_to_sunita_mehta FROM txns WHERE (counterparty = 'SUNITA MEHTA' AND channel = 'UPI') AND year = 2026",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_sent_to_sunita_mehta": -100000.0
+     }
+    ]
+   },
+   {
+    "id": "payee-7",
+    "type": "payees",
+    "question": "How often did I order from Zepto in 2026?",
+    "verdict": "correct",
+    "seconds": 0.97,
+    "calls": 1,
+    "prompt_tokens": 1101,
+    "output_tokens": 39,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT counterparty, COUNT(*) AS order_count FROM txns WHERE year = 2026 AND counterparty LIKE '%ZEPTO%' GROUP BY counterparty",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "counterparty": "ZEPTO MARKETPLACE",
+      "order_count": 14
+     }
+    ]
+   },
+   {
+    "id": "payee-8",
+    "type": "payees",
+    "question": "What's the total I've paid BESCOM?",
+    "verdict": "correct",
+    "seconds": 0.69,
+    "calls": 1,
+    "prompt_tokens": 1097,
+    "output_tokens": 27,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(debit)) AS total_paid FROM txns WHERE counterparty = 'BESCOM'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_paid": 31346.0
+     }
+    ]
+   },
+   {
+    "id": "payee-9",
+    "type": "payees",
+    "question": "What do I pay Swiggy Instamart on average per order?",
+    "verdict": "no answer",
+    "seconds": 4.45,
+    "calls": 3,
+    "prompt_tokens": 3600,
+    "output_tokens": 180,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(AVG(debit)) AS avg_per_order FROM txns WHERE (month = '2026-10' OR month = '2026-11') AND year = 2026 AND counterparty = 'SWIGGY' AND narration LIKE '%Instamart%' AND kind = 'expense'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "avg_per_order": null
+     }
+    ]
+   },
+   {
+    "id": "payee-10",
+    "type": "payees",
+    "question": "How much did I spend at Amazon in November 2025?",
+    "verdict": "no answer",
+    "seconds": 4.11,
+    "calls": 3,
+    "prompt_tokens": 3610,
+    "output_tokens": 161,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE (month = '2025-11' OR year = 2025) AND category = 'Other Income' AND counterparty LIKE '%AMAZON%'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_spent": null
+     }
+    ]
+   },
+   {
+    "id": "compare-6",
+    "type": "comparisons",
+    "question": "Blinkit or Zepto: where did I spend more in 2026?",
+    "verdict": "correct",
+    "seconds": 1.41,
+    "calls": 1,
+    "prompt_tokens": 1105,
+    "output_tokens": 64,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT counterparty, ROUND(SUM(debit)) AS total_spent FROM txns WHERE (counterparty LIKE '%BLINKIT%' OR counterparty LIKE '%ZEPTO%') AND year = 2026 GROUP BY counterparty ORDER BY total_spent DESC LIMIT 1",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "counterparty": "BLINKIT",
+      "total_spent": 13614.0
+     }
+    ]
+   },
+   {
+    "id": "compare-7",
+    "type": "comparisons",
+    "question": "Compare my food spending in August 2026 with August 2025",
+    "verdict": "wrong",
+    "seconds": 1.18,
+    "calls": 1,
+    "prompt_tokens": 1104,
+    "output_tokens": 52,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE category = 'Food & Dining' AND (month = '2026-08' OR month = '2025-08')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_spent": 9203.0
+     }
+    ]
+   },
+   {
+    "id": "compare-8",
+    "type": "comparisons",
+    "question": "How much did I spend in July 2026 compared with June 2026?",
+    "verdict": "wrong",
+    "seconds": 1.23,
+    "calls": 1,
+    "prompt_tokens": 1107,
+    "output_tokens": 52,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE year = 2026 AND (month = '2026-07' OR month = '2026-06')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_spent": 169448.0
+     }
+    ]
+   },
+   {
+    "id": "compare-9",
+    "type": "comparisons",
+    "question": "Compare what I spent on shopping in Q2 2026 and in Q1 2026",
+    "verdict": "wrong",
+    "seconds": 1.46,
+    "calls": 1,
+    "prompt_tokens": 1109,
+    "output_tokens": 65,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT quarter, ROUND(SUM(spend)) AS total_spent FROM txns WHERE category = 'Shopping' AND (year = 2026 AND (month = '2026-03' OR month = '2026-04')) GROUP BY quarter",
+    "error": "",
+    "rows": 2,
+    "table": [
+     {
+      "quarter": "2026-Q1",
+      "total_spent": 4708.0
+     },
+     {
+      "quarter": "2026-Q2",
+      "total_spent": 3062.0
+     }
+    ]
+   },
+   {
+    "id": "compare-10",
+    "type": "comparisons",
+    "question": "Swiggy vs Zomato spending in 2026",
+    "verdict": "correct",
+    "seconds": 1.38,
+    "calls": 1,
+    "prompt_tokens": 1100,
+    "output_tokens": 61,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT counterparty, ROUND(SUM(spend)) AS total_spent FROM txns WHERE (counterparty LIKE '%SWIGGY%' OR counterparty LIKE '%ZOMATO%') AND year = 2026 GROUP BY counterparty ORDER BY total_spent DESC",
+    "error": "",
+    "rows": 3,
+    "table": [
+     {
+      "counterparty": "SWIGGY",
+      "total_spent": 20255.0
+     },
+     {
+      "counterparty": "SWIGGY INSTAMART",
+      "total_spent": 12564.0
+     },
+     {
+      "counterparty": "ZOMATO",
+      "total_spent": 7540.0
+     }
+    ]
+   },
+   {
+    "id": "top-6",
+    "type": "top N",
+    "question": "Top 3 categories in September 2026 by spending",
+    "verdict": "correct",
+    "seconds": 1.25,
+    "calls": 1,
+    "prompt_tokens": 1099,
+    "output_tokens": 54,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT category, ROUND(SUM(spend)) AS total_spent FROM txns WHERE year = 2026 AND month = '2026-09' GROUP BY category ORDER BY total_spent DESC LIMIT 3",
+    "error": "",
+    "rows": 3,
+    "table": [
+     {
+      "category": "Rent & Home",
+      "total_spent": 22000.0
+     },
+     {
+      "category": "People",
+      "total_spent": 11736.0
+     },
+     {
+      "category": "Groceries",
+      "total_spent": 10485.0
+     }
+    ]
+   },
+   {
+    "id": "top-7",
+    "type": "top N",
+    "question": "My 5 biggest payees by amount spent in 2026",
+    "verdict": "correct",
+    "seconds": 1.05,
+    "calls": 1,
+    "prompt_tokens": 1101,
+    "output_tokens": 44,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT counterparty, ROUND(SUM(spend)) AS total_spent FROM txns WHERE year = 2026 GROUP BY counterparty ORDER BY total_spent DESC LIMIT 5",
+    "error": "",
+    "rows": 5,
+    "table": [
+     {
+      "counterparty": "RAMESH KUMAR",
+      "total_spent": 220000.0
+     },
+     {
+      "counterparty": "CRED CLUB",
+      "total_spent": 100500.0
+     },
+     {
+      "counterparty": "SUNITA MEHTA",
+      "total_spent": 100000.0
+     },
+     {
+      "counterparty": "ATM CASH",
+      "total_spent": 48000.0
+     },
+     {
+      "counterparty": "AVENUE SUPERMARTS",
+      "total_spent": 37633.0
+     }
+    ]
+   },
+   {
+    "id": "top-8",
+    "type": "top N",
+    "question": "Which month did I spend the least in?",
+    "verdict": "wrong",
+    "seconds": 1.06,
+    "calls": 1,
+    "prompt_tokens": 1095,
+    "output_tokens": 46,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT month, ROUND(SUM(spend)) AS least_spent FROM txns WHERE spend = (SELECT MIN(spend) FROM txns WHERE year = 2026) GROUP BY month",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "month": "2026-01",
+      "least_spent": -1899.0
+     }
+    ]
+   },
+   {
+    "id": "top-9",
+    "type": "top N",
+    "question": "What are the 2 grocery shops I spend the most at?",
+    "verdict": "correct",
+    "seconds": 1.05,
+    "calls": 1,
+    "prompt_tokens": 1099,
+    "output_tokens": 43,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT counterparty, ROUND(SUM(spend)) AS total_spent FROM txns WHERE category = 'Groceries' GROUP BY counterparty ORDER BY total_spent DESC LIMIT 2",
+    "error": "",
+    "rows": 2,
+    "table": [
+     {
+      "counterparty": "AVENUE SUPERMARTS",
+      "total_spent": 75005.0
+     },
+     {
+      "counterparty": "ZEPTO MARKETPLACE",
+      "total_spent": 29516.0
+     }
+    ]
+   },
+   {
+    "id": "top-10",
+    "type": "top N",
+    "question": "Top 3 months for food spending in 2026",
+    "verdict": "correct",
+    "seconds": 1.15,
+    "calls": 1,
+    "prompt_tokens": 1099,
+    "output_tokens": 50,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT month, ROUND(SUM(spend)) AS total_spent FROM txns WHERE category = 'Food & Dining' AND year = 2026 GROUP BY month ORDER BY total_spent DESC LIMIT 3",
+    "error": "",
+    "rows": 3,
+    "table": [
+     {
+      "month": "2026-10",
+      "total_spent": 9894.0
+     },
+     {
+      "month": "2026-04",
+      "total_spent": 8263.0
+     },
+     {
+      "month": "2026-02",
+      "total_spent": 7243.0
+     }
+    ]
+   },
+   {
+    "id": "period-6",
+    "type": "periods",
+    "question": "How much did I spend last quarter?",
+    "verdict": "correct",
+    "seconds": 0.76,
+    "calls": 1,
+    "prompt_tokens": 1094,
+    "output_tokens": 30,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE quarter = '2026-Q3'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_spent": 256168.0
+     }
+    ]
+   },
+   {
+    "id": "period-7",
+    "type": "periods",
+    "question": "What have I earned this financial year so far?",
+    "verdict": "correct",
+    "seconds": 0.98,
+    "calls": 1,
+    "prompt_tokens": 1096,
+    "output_tokens": 42,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(income)) AS total_earnings FROM txns WHERE fy = 'FY2026-27' AND year = 2026",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_earnings": 736741.0
+     }
+    ]
+   },
+   {
+    "id": "period-8",
+    "type": "periods",
+    "question": "How much did I spend in the second quarter of FY2025-26?",
+    "verdict": "wrong",
+    "seconds": 1.03,
+    "calls": 1,
+    "prompt_tokens": 1105,
+    "output_tokens": 43,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE quarter = '2025-Q2' AND fy = 'FY2025-26'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_spent": 229041.0
+     }
+    ]
+   },
+   {
+    "id": "period-9",
+    "type": "periods",
+    "question": "What did I spend from 10 August to 20 September 2026?",
+    "verdict": "wrong",
+    "seconds": 1.14,
+    "calls": 1,
+    "prompt_tokens": 1106,
+    "output_tokens": 47,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE month BETWEEN '2026-08-10' AND '2026-09-20'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_spent": 75776.0
+     }
+    ]
+   },
+   {
+    "id": "period-10",
+    "type": "periods",
+    "question": "How much did I spend on groceries in the last 3 months?",
+    "verdict": "wrong",
+    "seconds": 1.29,
+    "calls": 1,
+    "prompt_tokens": 1100,
+    "output_tokens": 56,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE category = 'Groceries' AND month IN ('2026-09', '2026-10', '2026-11')",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_spent": 19576.0
+     }
+    ]
+   },
+   {
+    "id": "two-6",
+    "type": "two-part",
+    "question": "How much did I earn and how much did I spend in FY2025-26?",
+    "verdict": "correct",
+    "seconds": 1.01,
+    "calls": 1,
+    "prompt_tokens": 1107,
+    "output_tokens": 43,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(income)) AS total_earned, ROUND(SUM(spend)) AS total_spent FROM txns WHERE fy = 'FY2025-26'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_earned": 1212695.0,
+      "total_spent": 1050808.0
+     }
+    ]
+   },
+   {
+    "id": "two-7",
+    "type": "two-part",
+    "question": "What did I spend on fuel and on transport in July 2026?",
+    "verdict": "wrong",
+    "seconds": 1.2,
+    "calls": 1,
+    "prompt_tokens": 1103,
+    "output_tokens": 52,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT counterparty, ROUND(SUM(debit)) AS total_spent FROM txns WHERE (category = 'Fuel' OR category = 'Transport') AND month = '2026-07' GROUP BY counterparty",
+    "error": "",
+    "rows": 5,
+    "table": [
+     {
+      "counterparty": "BMRCL",
+      "total_spent": 800.0
+     },
+     {
+      "counterparty": "HPCL KORAMANGALA",
+      "total_spent": 2000.0
+     },
+     {
+      "counterparty": "RAPIDO",
+      "total_spent": 980.0
+     },
+     {
+      "counterparty": "ROPPEN TRANSPORTATION",
+      "total_spent": 546.0
+     },
+     {
+      "counterparty": "UBER INDIA",
+      "total_spent": 750.0
+     }
+    ]
+   },
+   {
+    "id": "two-8",
+    "type": "two-part",
+    "question": "How many times did I order from Eatclub in 2026, and what did it cost in total?",
+    "verdict": "correct",
+    "seconds": 1.06,
+    "calls": 1,
+    "prompt_tokens": 1110,
+    "output_tokens": 43,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT COUNT(*) AS times_ordered, ROUND(SUM(spend)) AS total_cost FROM txns WHERE counterparty LIKE '%EATCLUB%' AND year = 2026",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "times_ordered": 27,
+      "total_cost": 12282.0
+     }
+    ]
+   },
+   {
+    "id": "two-9",
+    "type": "two-part",
+    "question": "What did I spend in September 2026, and how much of that was rent?",
+    "verdict": "correct",
+    "seconds": 1.28,
+    "calls": 1,
+    "prompt_tokens": 1106,
+    "output_tokens": 56,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(spend)) AS total_spent, ROUND(SUM(CASE WHEN category = 'Rent & Home' THEN spend ELSE 0 END)) AS rent_spent FROM txns WHERE month = '2026-09'",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_spent": 75776.0,
+      "rent_spent": 22000.0
+     }
+    ]
+   },
+   {
+    "id": "two-10",
+    "type": "two-part",
+    "question": "How much did I spend in 2026, and which month was the highest?",
+    "verdict": "partial",
+    "seconds": 1.02,
+    "calls": 1,
+    "prompt_tokens": 1105,
+    "output_tokens": 42,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT month, ROUND(SUM(spend)) AS total_spent FROM txns WHERE year = 2026 GROUP BY month ORDER BY total_spent DESC LIMIT 1",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "month": "2026-07",
+      "total_spent": 99647.0
+     }
+    ]
+   },
+   {
+    "id": "free-6",
+    "type": "free-form",
+    "question": "What was my cheapest Uber ride in 2026?",
+    "verdict": "wrong",
+    "seconds": 0.96,
+    "calls": 1,
+    "prompt_tokens": 1099,
+    "output_tokens": 39,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT MIN(amount) AS cheapest_ride FROM txns WHERE category = 'Transport' AND counterparty LIKE '%UBER%' AND year = 2026",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "cheapest_ride": -480.0
+     }
+    ]
+   },
+   {
+    "id": "free-7",
+    "type": "free-form",
+    "question": "How many payments of more than ₹5,000 did I make in September 2026?",
+    "verdict": "wrong",
+    "seconds": 0.92,
+    "calls": 1,
+    "prompt_tokens": 1109,
+    "output_tokens": 35,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT COUNT(*) AS num_payments FROM txns WHERE month = '2026-09' AND amount > 5000",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "num_payments": 1
+     }
+    ]
+   },
+   {
+    "id": "free-8",
+    "type": "free-form",
+    "question": "What share of my 2026 income did I invest?",
+    "verdict": "correct",
+    "seconds": 1.01,
+    "calls": 1,
+    "prompt_tokens": 1100,
+    "output_tokens": 41,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(100.0 * SUM(invest) / SUM(income), 1) AS investment_percentage FROM txns WHERE year = 2026",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "investment_percentage": 9.2
+     }
+    ]
+   },
+   {
+    "id": "free-9",
+    "type": "free-form",
+    "question": "How much have I spent on Sundays in 2026?",
+    "verdict": "correct",
+    "seconds": 0.87,
+    "calls": 1,
+    "prompt_tokens": 1100,
+    "output_tokens": 34,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE weekday = 'Sun' AND year = 2026",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "total_spent": 103054.0
+     }
+    ]
+   },
+   {
+    "id": "free-10",
+    "type": "free-form",
+    "question": "How many different places did I buy food from in 2026?",
+    "verdict": "correct",
+    "seconds": 0.91,
+    "calls": 1,
+    "prompt_tokens": 1102,
+    "output_tokens": 37,
+    "answered_with": "sql",
+    "form": null,
+    "sentence": "",
+    "sql": "SELECT COUNT(DISTINCT counterparty) AS unique_payers FROM txns WHERE category = 'Food & Dining' AND year = 2026",
+    "error": "",
+    "rows": 1,
+    "table": [
+     {
+      "unique_payers": 7
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -38,6 +38,8 @@ jobs:
       # shows which browser prints the PDFs on this system
       - run: python -m fintrack doctor
       - run: python -m pytest -ra
+      # needs a local model, which CI doesn't have; its answer key and scoring are covered by the tests
+      - run: python evals/ask_eval.py --skip-without-ollama
       # what a new user does on Linux and macOS: setup.sh, a demo, and a PDF printed by a real browser
       - if: runner.os != 'Windows'
         run: |
