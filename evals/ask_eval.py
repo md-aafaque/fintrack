@@ -174,7 +174,7 @@ def run_mode(mode: str, questions: list[Question], client: MeteredOllama, edf, c
         ans, error = None, ""
         start = time.perf_counter()
         try:
-            ans = ask(q.text, phrase=False)  # time to the numbers, without a model-written sentence about them
+            ans = ask(q.text, phrase=False)  # time to the numbers, without the sentence about them
         except LLMUnavailable:
             raise
         except LLMError as exc:

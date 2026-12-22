@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
 ### Added
 - A [live demo](https://fintrack-live-demo.vercel.app): the app as a public, read-only website with the made-up data.
   `fin demo --serve` runs it on your own computer. With a Dockerfile and [steps to put it online](docs/live-demo.md).
@@ -72,6 +74,7 @@ First public release.
   payees and people balances, categories and rules, budgets, alerts, upcoming payments, undo.
 - `fin demo`: a sample project built from synthetic statements.
 
-[Unreleased]: https://github.com/md-aafaque/fintrack/compare/v0.2.0...main
+[Unreleased]: https://github.com/md-aafaque/fintrack/compare/v0.3.0...main
+[0.3.0]: https://github.com/md-aafaque/fintrack/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/md-aafaque/fintrack/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/md-aafaque/fintrack/releases/tag/v0.1.0
