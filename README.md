@@ -135,7 +135,8 @@ phone with no separate app, point `reports_dir` in `config.toml` at a cloud-sync
 service's phone app. Only the PDFs sync; your statements and transactions stay on this PC.
 
 Periods you can use anywhere: `2026-10`, `oct-2026`, `2026-Q3` (Jul–Sep), `2026`, `FY2025-26` (or
-`FY26`), `last-month`, `last-quarter`, `ytd`, `fytd`, `last-12-months`, `2026-01-05..2026-03-31`.
+`FY26`), `FY2025-26-Q1` (Apr–Jun), `last-month`, `last-quarter`, `ytd`, `fytd`, `last-12-months`,
+`last-week`, `last-30-days`, `2026-10-03`, `2026-01..2026-03`, `2026-01-05..2026-03-31`.
 
 ## Commands
 
@@ -204,25 +205,27 @@ fintrack uses [Ollama](https://ollama.com) with a small model (default `qwen2.5:
   query (metric, period, comparison, grouping, categories, payees) that its JSON schema
   constrains. Code then turns "last month" or "FY2025-26" into dates, builds the SQL, makes
   comparisons like-for-like, and writes the answer from the real numbers.
-  **The model never produces the numbers itself.** Unusual questions fall back to model-written
-  SQL, clearly marked, with the SQL shown.
+  **The model never produces the numbers itself.** Code also reads "my largest payment" and "orders
+  over ₹400" on its own. Questions the form has no field for ("on weekends", "excluding rent") fall back
+  to model-written SQL, clearly marked, with the SQL shown. The model rarely notices that a question
+  doesn't fit, so code checks that too.
 
 Does that work better than letting the model write the SQL? [`evals/`](evals/README.md) measures it: 40
-questions about the `fin demo` data, an answer key computed separately in code, and a baseline where
-`qwen2.5:3b` writes every query itself from a prompt of the same length.
+held-out questions about the `fin demo` data, an answer key computed separately in code, and a baseline
+where `qwen2.5:3b` writes every query itself from a prompt of about the same length.
 
 | | Fills in a form (fintrack) | Writes SQL itself (baseline) |
 |---|---|---|
-| Completely right | **25 of 40 (62.5%)** | **25 of 40 (62.5%)** |
-| - questions the form has fields for | 25 of 30 | 19 of 30 |
-| - two-part and free-form questions | 0 of 10 | 6 of 10 |
-| Partly right | 5 | 1 |
-| Wrong | 10 | 11 |
-| No answer | 0 | 3 |
-| Time per question, median / p95 | 1.1 s / 1.3 s | 1.0 s / 4.1 s |
+| Completely right | **34 of 40 (85%)** | **26 of 40 (65%)** |
+| - totals, categories, payees, comparisons, top N, periods | 28 of 30 | 20 of 30 |
+| - two-part and free-form | 6 of 10 | 6 of 10 |
+| Partly right | 2 | 1 |
+| Wrong | 2 | 8 |
+| No answer | 2 | 5 |
+| Time per question, median / p95 | 1.4 s / 2.9 s | 1.3 s / 5.5 s |
 
-The form is better at what it has fields for. For the rest it is worse: the model fills in the
-closest form instead of falling back to SQL.
+The eval also shaped the design. In its first run both got 62.5%, and it showed what the form got wrong;
+the table is the same held-out questions after [those fixes](evals/README.md#before-and-after).
 
 It deliberately does **not** parse statements. A small model can silently change a digit;
 deterministic parsing plus balance verification can't.
