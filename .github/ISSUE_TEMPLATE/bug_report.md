@@ -15,7 +15,7 @@ labels: bug
 
 **Environment**
 - fintrack version (`pip show fintrack`):
-- Windows version:
+- Operating system and version:
 - Python version:
 - Ollama model (if relevant):
 

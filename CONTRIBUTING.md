@@ -25,12 +25,13 @@ pip install -e ".[dev]"
 python -m pytest
 ```
 
-`fin.bat` uses `.venv` automatically when it exists.
+`fin.bat` and `./fin` use `.venv` automatically when it exists.
 
 ## Pull requests
 
 - Keep each pull request to one change, and add or update tests for it (`tests/`).
-- Run `python -m pytest` before opening the pull request; CI runs the same tests on Windows.
+- Run `python -m pytest` before opening the pull request; CI runs the same tests on Windows,
+  Ubuntu and macOS. Mark a test that only makes sense on one system instead of deleting it.
 - Parsing must stay deterministic. The local AI is never used to read statements, because a
   model can silently change a digit (see "How it stays correct" in the README).
 - No new network connections. fintrack talks only to Ollama on `127.0.0.1`.
