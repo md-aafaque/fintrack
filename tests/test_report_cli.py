@@ -7,6 +7,7 @@ from fintrack import analytics as an
 from fintrack import charts
 from fintrack.categorize import load_categories, load_merchants, load_overrides
 from fintrack.cli import main
+from fintrack.dashboard import overview
 from fintrack.ledger import load_imports, load_ledger
 from fintrack.printing import find_browser
 from fintrack.report import generate
@@ -43,6 +44,21 @@ def test_report_for_period_without_data(project_copy):
     edf = an.enrich(load_ledger(cfg), cats)
     with pytest.raises(ValueError, match="No data"):
         generate(cfg, edf, cats, an.parse_period("2019-01", TODAY), load_imports(cfg), TODAY)
+
+
+def test_a_statement_without_balances_is_not_called_verified(project, tmp_path, capsys):
+    file = tmp_path / "a.csv"
+    file.write_text("Account No.,XXXXXX5555\nDate,Description,Debit,Credit\n01-10-2026,UPI/A/1/UPI,100.00,\n02-10-2026,UPI/B/2/UPI,,50.00\n")
+    assert main(["--project", str(project.root), "import", str(file), "--no-llm"]) == 0
+    assert main(["--project", str(project.root), "check"]) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "Not checked: a statement of Kotak ••5555 has nothing to check its amounts against." in out and "reconcile" not in out
+    cats, _ = load_categories(project)
+    args = an.enrich(load_ledger(project), cats), cats, an.parse_period("2026-10", TODAY), load_imports(project), TODAY
+    health = overview(project, *args)["health"]
+    assert (health["verified"], health["unchecked"]) == ("", ["Kotak ••5555"])
+    _, text = _text(generate(project, *args))
+    assert "Not checked: a statement of Kotak ••5555" in " ".join(text.split()) and "Verified" not in text
 
 
 def test_charts_handle_empty_input():

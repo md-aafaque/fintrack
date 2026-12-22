@@ -44,3 +44,6 @@ Most of the work is in `src/fintrack/parsing/grid.py` (header synonyms) and
 format that the bank offers, and test that each one reads exactly: `tests/hdfc.py` and
 `tests/test_hdfc.py` do this for HDFC. Leave `demo.py` as it is, because the numbers in `evals/` and the
 live demo depend on its data.
+
+Credit cards have their own reader, `src/fintrack/parsing/cards.py`, because their statements have totals
+instead of a balance after each row. Its samples are in `tests/cards.py`.

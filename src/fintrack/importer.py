@@ -13,6 +13,8 @@ from .config import Config
 from .ledger import (
     IMPORT_COLUMNS,
     archive_path,
+    bank_ids,
+    card_ids,
     load_imports,
     load_ledger,
     merge,
@@ -22,7 +24,7 @@ from .ledger import (
 )
 from .parsing import SUPPORTED_SUFFIXES, ParsedStatement, StatementError, parse_statement
 from .reconcile import balance_gaps
-from .util import account_label, now_iso, sha256_file
+from .util import account_label, is_card, now_iso, sha256_file
 
 
 @dataclass
@@ -59,6 +61,8 @@ def find_account(ledger: pd.DataFrame, stmt: ParsedStatement) -> str:
     """The account to file a statement under: the one that it names. HDFC's text file names none, so its rows are
     compared with the accounts you have at that bank: the same rows, or a balance that carries on, mean that it is
     the same account. Otherwise your data could hold one account twice, under two names."""
+    if stmt.card:
+        return stmt.account
     names = {n for n in ledger["account"] if n.startswith(f"{stmt.bank}-")}
     if stmt.account_known:  # the only other place it can be is where statements without a number go
         names &= set() if stmt.account in names else {f"{stmt.bank}-MAIN"}
@@ -109,7 +113,7 @@ def run_import(cfg: Config, paths: list[Path], *, password: str | None = None, a
             results.append(FileResult(p, "skipped", msg))
             continue
         try:
-            stmt = parse_statement(p, password, cfg.default_bank, cfg.default_account)
+            stmt = parse_statement(p, password, cfg.default_bank, cfg.default_account, card=is_card((account or "").upper()))
         except StatementError as exc:
             results.append(FileResult(p, "failed", str(exc)))
             continue
@@ -117,6 +121,7 @@ def run_import(cfg: Config, paths: list[Path], *, password: str | None = None, a
 
     # oldest first, but files without an account number last: they are matched with the others
     parsed.sort(key=lambda x: (not x[1].account_known, x[1].period_start, x[1].period_end))
+    complete = {r.archived_as: r.period_end for r in imports.itertuples(index=False) if r.verified == "yes"}
     new_log: list[dict] = []
     moves: list[tuple[Path, Path]] = []
     for p, stmt in parsed:
@@ -126,15 +131,18 @@ def run_import(cfg: Config, paths: list[Path], *, password: str | None = None, a
             res.warnings.append(f"Filed under {account_label(acct)}, because the balances match.")
         elif not account and not stmt.account_known:
             res.warnings.append(f"No account number found in the statement; filed under {account_label(acct)}.")
-        if stmt.has_balance and stmt.chain_breaks and not force:
+        if stmt.mismatch and not force:
             res.status = "unverified"
-            res.message = (f"{len(stmt.chain_breaks)} row(s) do not reconcile with the running balance, so the file "
-                           "was NOT imported. Re-download it as CSV/Excel, or use --force to import anyway.")
+            res.message = (f"{stmt.mismatch[0].upper()}{stmt.mismatch[1:]}, so the file was NOT imported. Re-download it as "
+                           "CSV/Excel, or use --force to import anyway.")
             results.append(res)
             continue
         dest = archive_path(cfg, stmt, acct, p)
         rel = dest.relative_to(cfg.root) if dest.is_relative_to(cfg.root) else dest
-        frame = statement_frame(stmt, acct, rel.as_posix(), now_iso())
+        ids = card_ids(stmt, acct, ledger, complete) if stmt.card else bank_ids(stmt, acct)
+        frame = statement_frame(stmt, acct, rel.as_posix(), now_iso(), ids)
+        if stmt.verified:
+            complete[rel.as_posix()] = stmt.period_end.isoformat()
         ledger, mr = merge(ledger, frame)
         res.added, res.duplicates, res.archived_to = mr.added, mr.duplicates, dest
         if mr.conflict_dates:

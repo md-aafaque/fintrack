@@ -9,10 +9,10 @@ import pytest
 from fintrack.categorize import default_rules_frame
 from fintrack.demo import DemoTxn, statement_transactions, write_csv
 from fintrack.importer import run_import
-from fintrack.ledger import load_ledger
+from fintrack.ledger import load_imports, load_ledger
 from fintrack.narration import parse_narration
 from fintrack.parsing import parse_statement
-from fintrack.reconcile import balance_gaps
+from fintrack.reconcile import balance_gaps, missing_statements
 from fintrack.util import write_csv_atomic
 
 TRUTH = hdfc.transactions()
@@ -174,3 +174,22 @@ def test_default_account_of_another_bank_is_not_used(files):
     assert parse_statement(files["hdfc.txt"], default_account="KOTAK-1234").account == "HDFC-MAIN"
     assert parse_statement(files["hdfc.txt"], default_account="HDFC-7777").account == "HDFC-7777"
     assert parse_statement(files["hdfc.txt"], default_account="JOINT").account == "JOINT"  # a name of your own
+
+
+@pytest.mark.parametrize("lost", [0, 100_00])
+def test_quiet_days_between_two_text_files_are_no_missing_statement(project, tmp_path, lost):
+    """They print no period, so a file seems to end with its last transaction. Only the balance shows if one is missing."""
+    txns = [t for t in hdfc.transactions() if t.date.month == 9]
+    first, second = [t for t in txns if t.date.day < 16], [t for t in txns if t.date.day > 17]
+    balance = hdfc.OPENING
+    for t in first + second:
+        if t is second[0]:
+            balance -= lost
+        balance += t.amount
+        t.balance = balance
+    hdfc.FORMATS["hdfc.txt"](tmp_path / "a.txt", first)
+    hdfc.FORMATS["hdfc.txt"](tmp_path / "b.txt", second)
+    results, led = run_import(project, [tmp_path / "a.txt", tmp_path / "b.txt"])
+    assert [r.status for r in results] == ["imported", "imported"]
+    found = missing_statements(led, load_imports(project))
+    assert found == ([("HDFC-MAIN", date(2026, 9, 16), date(2026, 9, 17))] if lost else [])

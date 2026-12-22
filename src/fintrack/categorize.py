@@ -6,10 +6,14 @@ Precedence - the first source that has an answer wins:
   3. [owner] names     transfers to/from your own name -> Self Transfer
   4. rules.csv         ordered regex rules (ships with patterns for common Indian merchants). A few fixed texts
                        of the banks, which those patterns would get wrong, come before them but after your rules
-  5. channel           cash from an ATM, bank charges and interest that no rule knows
+  5. channel           cash from an ATM, bank charges and interest that no rule knows. On a credit card, payments of
+                       the bill and charges come before the shipped patterns
   6. merchants.csv     labels suggested by the local LLM (source=llm), asked once per merchant
   7. person heuristic  'FIRSTNAME SURNAME' via UPI/IMPS/NEFT -> People
   8. Uncategorized
+
+A credit-card bill that you paid from one of your accounts becomes a Self Transfer if the card's statement shows the
+same payment: the purchases on the card are the spending. See _match_card_bills().
 
 Because the LLM's answers are cached per merchant, categorisation is deterministic and
 re-running it never re-asks the model about a merchant it has already labelled.
@@ -19,19 +23,28 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Callable
 
 import pandas as pd
 
 from .config import Config
-from .defaults import BANK_RULES, CHANNEL_CATEGORIES, DEFAULT_CATEGORIES, DEFAULT_ICONS, DEFAULT_RULES
+from .defaults import (
+    BANK_RULES,
+    CARD_CATEGORIES,
+    CHANNEL_CATEGORIES,
+    DEFAULT_CATEGORIES,
+    DEFAULT_ICONS,
+    DEFAULT_RULES,
+)
 from .narration import looks_like_person
-from .util import RUPEE, fmt_inr, norm_space, now_iso, read_csv_str, write_csv_atomic
+from .util import RUPEE, fmt_inr, is_card, norm_space, now_iso, read_csv_str, write_csv_atomic
 
 KINDS = ("income", "expense", "investment", "transfer", "auto")
 UNCATEGORIZED = "Uncategorized"
 PEOPLE = "People"
 SELF_TRANSFER = "Self Transfer"
+CARD_BILL = "Credit Card Bill"
 
 CATEGORY_COLUMNS = ["category", "kind", "description", "icon"]
 PAYEE_COLUMNS = ["key", "merged_into", "display_name"]
@@ -261,8 +274,9 @@ class Categorizer:
         return rule
 
     def classify(self, txn_id: str, narration: str, counterparty: str, key: str, channel: str,
-                 amount: float) -> tuple[str, str, str]:
+                 amount: float, account: str = "") -> tuple[str, str, str]:
         """-> (category, source, note)"""
+        flow = (channel, "debit" if amount < 0 else "credit")
         if txn_id in self.overrides:
             cat, note = self.overrides[txn_id]
             return cat, "override", note
@@ -273,9 +287,11 @@ class Categorizer:
             if any(tokens <= words for tokens in self.self_tokens):
                 return SELF_TRANSFER, "owner", ""
         rule = self._rule(narration, amount)
+        if is_card(account) and (rule is None or rule.shipped) and CARD_CATEGORIES.get(flow) in self.cats:
+            return CARD_CATEGORIES[flow], "rule", ""
         if rule is not None:
             return rule.category, "rule", ""
-        by_channel = CHANNEL_CATEGORIES.get((channel, "debit" if amount < 0 else "credit"))
+        by_channel = CHANNEL_CATEGORIES.get(flow)
         if by_channel in self.cats:
             return by_channel, "rule", ""
         if key and key in self.llm_map:
@@ -295,15 +311,40 @@ class Categorizer:
         out["counterparty"] = [self.names.get(k) or first_name.get(k) or n for k, n in zip(keys, out["orig_name"])]
         results = [
             self.classify(r.txn_id, r.narration, r.counterparty, r.counterparty_key, r.channel,
-                          r.credit - r.debit)
+                          r.credit - r.debit, r.account)
             for r in out.itertuples(index=False)
         ]
         out["category"] = [c for c, _, _ in results]
         out["category_source"] = [s for _, s, _ in results]
+        if SELF_TRANSFER in self.cats:
+            _match_card_bills(out)
         out["note"] = [self.notes[t][0] if t in self.notes and self.notes[t][0] else n
                        for t, (_, _, n) in zip(out["txn_id"], results)]
         out["tags"] = [self.notes[t][1] if t in self.notes else "" for t in out["txn_id"]]
         return out
+
+
+def _match_card_bills(out: pd.DataFrame) -> None:
+    """Turn a card bill into a Self Transfer if the card shows a payment of the same amount within a week. Without the
+    card's statement it stays a Credit Card Bill, so nothing is counted twice and nothing is lost."""
+    on_card = out["account"].map(is_card)
+    bills = out[~on_card & (out["debit"] > 0) & (out["category"] == CARD_BILL) & (out["category_source"] != "override")]
+    payments = out[on_card & (out["credit"] > 0) & (out["category"] == SELF_TRANSFER)].sort_values("date")
+    if bills.empty or payments.empty:
+        return
+    waiting: dict[int, list[tuple[date, str, int]]] = {}  # paise -> (day, the card if the bill names one, row)
+    for i, r in zip(bills.index, bills.itertuples(index=False)):
+        named = re.fullmatch(r"CREDIT CARD (\d{4})", r.orig_name)
+        waiting.setdefault(round(r.debit * 100), []).append((date.fromisoformat(r.date), named.group(1) if named else "", i))
+    for r in payments.itertuples(index=False):
+        day, last4 = date.fromisoformat(r.date), r.account.rpartition("-")[2]
+        same = waiting.get(round(r.credit * 100), [])
+        near = [(card != last4, abs((day - d).days), i, (d, card, i)) for d, card, i in same
+                if (not card or card == last4 or not last4.isdigit()) and abs((day - d).days) <= 7]
+        if near:
+            *_, i, entry = min(near)
+            same.remove(entry)
+            out.loc[i, ["category", "category_source"]] = [SELF_TRANSFER, "rule"]
 
 
 def categorize_ledger(cfg: Config, df: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
