@@ -13,7 +13,8 @@ data_dir    = "data"        # transactions.csv, rules, merchant labels, backups
 inbox_dir   = "inbox"       # drop new statements here, then run:  fin import
 archive_dir = "statements"  # imported originals are filed here by account / year
 reports_dir = "reports"     # PDF reports. To read them on your phone, point this at a synced
-                            # folder, e.g. "%OneDrive%/Money Reports" (environment variables work)
+                            # folder, e.g. "%OneDrive%/Money Reports" on Windows or
+                            # "~/Dropbox/Money Reports" (environment variables work)
 
 [owner]
 # Your name as banks print it on UPI / IMPS / NEFT transfers, so moving money between

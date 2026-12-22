@@ -1,0 +1,20 @@
+#!/bin/sh
+# Launcher for Linux and macOS: run "./fin <command>" from this folder. Windows uses fin.bat.
+# To type just "fin" from anywhere:  ln -s "$PWD/fin" ~/.local/bin/fin
+self=$0
+while [ -L "$self" ]; do # follow symlinks to the real folder (readlink -f is not on every Mac)
+  link=$(readlink "$self")
+  case $link in
+    /*) self=$link ;;
+    *) self=$(dirname "$self")/$link ;;
+  esac
+done
+here=$(cd "$(dirname "$self")" && pwd)
+
+if [ ! -x "$here/.venv/bin/python" ]; then
+  echo "fintrack is not set up yet - run ./setup.sh first." >&2
+  exit 1
+fi
+PYTHONUTF8=1
+export PYTHONUTF8
+exec "$here/.venv/bin/python" -m fintrack --project "$here" "$@"
