@@ -19,10 +19,12 @@ inbox/  ──►  fin import  ──►  data/transactions.csv  ──►  fin 
 
 ## Requirements
 
-- **Windows 10/11.** The launchers are `.bat` files, and PDFs are printed through Microsoft Edge
-  (or Chrome). The Python code itself is mostly portable, but other systems are untested.
-- **Python 3.11 or newer** from [python.org](https://www.python.org/downloads/) (includes the `py`
-  launcher that `setup.bat` uses).
+- **Windows 10/11, Linux or macOS.** CI runs the tests on Windows and Ubuntu (Python 3.11–3.13) and
+  on macOS (3.13).
+- **Python 3.11 or newer**. On Windows get it from [python.org](https://www.python.org/downloads/),
+  which includes the `py` launcher that `setup.bat` uses.
+- **Edge, Chrome or Chromium**, which prints the PDF reports. Windows comes with Edge. If yours isn't
+  found, set `FINTRACK_BROWSER` to its path. Without one, `fin report --basic` makes a plainer PDF.
 - **Statements from Kotak Mahindra Bank** (savings/current accounts). Other banks aren't supported
   yet; see [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-bank).
 - Optional: [Ollama](https://ollama.com) for the local AI features (8 GB RAM is enough).
@@ -31,9 +33,9 @@ inbox/  ──►  fin import  ──►  data/transactions.csv  ──►  fin 
 
 1. **Get the code:** `git clone https://github.com/md-aafaque/fintrack.git` (or *Code → Download ZIP*
    on GitHub and unzip it), and open the folder.
-2. **One-time setup:** double-click `setup.bat`. It creates a Python environment in
+2. **One-time setup:** on Windows, double-click `setup.bat`. It creates a Python environment in
    `%LOCALAPPDATA%\fintrack` (outside OneDrive, so thousands of library files are not synced) and
-   installs everything.
+   installs everything. On Linux or macOS, run `./setup.sh`, which does the same in `.venv`.
 3. **Try it with fake data first** (optional): `fin demo` builds a sample project in `demo\` from
    synthetic statements and writes two sample reports into `demo\reports\`.
 4. **Download your statements** from Kotak net banking. **Excel or CSV is better than PDF**: the
@@ -46,13 +48,13 @@ fin review      # 2 minutes: confirm the categories of your biggest unknown paye
 fin report      # PDF for the latest month -> reports\
 ```
 
-Run commands from this folder in Command Prompt or PowerShell. In PowerShell, and in any shell
-that doesn't run commands from the current folder, type `.\fin` instead of `fin`.
+Run commands from this folder. Type `fin` in Command Prompt, `.\fin` in PowerShell, and `./fin` on
+Linux and macOS (or link it once with `ln -s "$PWD/fin" ~/.local/bin/fin` and type `fin` anywhere).
 
 ## The app
 
-Double-click **`Open fintrack.bat`** (or run `.\fin ui`). It opens in your browser and runs only
-on this PC; close the window to stop it.
+Run `fin ui` (on Windows you can double-click **`Open fintrack.bat`**). It opens in your browser and
+runs only on this PC; close the window to stop it.
 
 - **Overview**: money in, spent, saved and invested with trends; highlights; where the money went
   (click a category to see its transactions); 12-month charts; recurring payments; top payees;
@@ -111,11 +113,11 @@ on this PC; close the window to stop it.
 - **Reports**: create a PDF of any period, phone-sized or A4.
 - **Settings**: your name on transfers, monthly budgets, the local AI.
 
-**On your phone, without the cloud:** run `.\fin ui --phone` and open the link it prints on a
+**On your phone, without the cloud:** run `fin ui --phone` and open the link it prints on a
 phone connected to the same Wi-Fi. The link contains a secret key; anyone without it is refused.
 The app works at phone size.
 
-PDFs are printed by Microsoft Edge (or Chrome) from the same design as the app, so they open
+PDFs are printed by Edge, Chrome or Chromium from the same design as the app, so they open
 correctly in any viewer, including WPS Office.
 
 ## The monthly (or quarterly) routine
@@ -129,8 +131,8 @@ correctly in any viewer, including WPS Office.
 
 Every report is also copied to `Latest report.pdf` in the reports folder. To read reports on your
 phone with no separate app, point `reports_dir` in `config.toml` at a cloud-synced folder (e.g.
-`"%OneDrive%/Money Reports"`) and open them in that service's phone app. Only the PDFs sync;
-your statements and transactions stay on this PC.
+`"%OneDrive%/Money Reports"` on Windows or `"~/Dropbox/Money Reports"`) and open them in that
+service's phone app. Only the PDFs sync; your statements and transactions stay on this PC.
 
 Periods you can use anywhere: `2026-10`, `oct-2026`, `2026-Q3` (Jul–Sep), `2026`, `FY2025-26` (or
 `FY26`), `last-month`, `last-quarter`, `ytd`, `fytd`, `last-12-months`, `2026-01-05..2026-03-31`.
@@ -146,12 +148,12 @@ Periods you can use anywhere: `2026-10`, `oct-2026`, `2026-Q3` (Jul–Sep), `202
 | `fin set <id> "Travel" --note "office trip"` | Fix a single transaction (ids from `fin txns`) |
 | `fin txns --search swiggy --period 2026` | List transactions (`--category`, `--uncategorized`) |
 | `fin summary --period last-month` | Quick summary in the terminal |
-| `fin report --period 2026-10 --open` | PDF report (`--layout a4` for a printable version) |
+| `fin report --period 2026-10 --open` | PDF report (`--layout a4` for a printable version, `--basic` to do without a browser) |
 | `fin ask "compare my spending this year with last year"` | Plain-English questions (local AI); `fin ask` alone starts a chat |
 | `fin sql "SELECT ..."` | Read-only SQL over table `txns`, for power users |
 | `fin check` | Integrity check: duplicates, missing statements, balance continuity |
 | `fin categorize` | Re-apply rules and labels after you edit the CSV files |
-| `fin doctor` | Check installation, fonts and the local AI |
+| `fin doctor` | Check installation, fonts, the browser that prints PDFs and the local AI |
 
 ## How it stays correct
 
@@ -214,7 +216,8 @@ trend" showed spending only.
 It deliberately does **not** parse statements. A small model can silently change a digit;
 deterministic parsing plus balance verification can't.
 
-Setup: install Ollama (`winget install Ollama.Ollama` or ollama.com), then `ollama pull qwen2.5:3b`.
+Setup: install Ollama (from [ollama.com](https://ollama.com/download), or with
+`winget install Ollama.Ollama` or `brew install ollama`), then `ollama pull qwen2.5:3b`.
 fintrack starts the Ollama server automatically when needed and frees the memory 5 minutes after
 the last question. Ollama uses your GPU when it supports it, which is much faster than the CPU.
 
@@ -259,6 +262,7 @@ when asked. Passwords are never stored.
 | "no transaction table found" | A layout fintrack doesn't know yet. Try the Excel/CSV download; if the PDF is the only option, the parser is easy to extend (`src/fintrack/parsing/grid.py` synonyms) |
 | "Ollama installation is incomplete" | Reinstall Ollama from ollama.com (`winget install Ollama.Ollama`) |
 | `ollama list` says "could not locate ollama app" | Harmless (the tray app isn't installed): run `ollama serve` in another window first, or just use `fin`, which starts it itself |
+| "No Chrome, Chromium or Edge was found" | Install one, or set `FINTRACK_BROWSER` to its path. `fin report --basic` works without |
 | "Could not write ... open in Excel?" | Close the CSV in Excel and run again |
 | Missing statement warning | Import the statement for the dates shown |
 
@@ -278,18 +282,19 @@ Python 3.11+, `src/fintrack/`:
 | `ask.py` | text-to-SQL with an SQLite authorizer (SELECT only), retry-on-error, answer phrasing |
 | `explore.py` | search syntax, filters, day view, calendar, upcoming payments and projection, alerts, people, profiles, global search |
 | `catalog.py` | categories, payee merges/renames, duplicate suggestions, user rules |
-| `dashboard.py`, `printing.py` | the overview payload shared by app and PDF; PDF printing through Edge/Chrome |
+| `dashboard.py`, `printing.py` | the overview payload shared by app and PDF; PDF printing through Edge/Chrome/Chromium |
 | `server.py`, `web/` | local HTTP API (token, host check, CSP) and the single-page app (`core.js`: API, pickers, side panel, palette, routing; `views.js`: screens; `charts.js`, `overview.js`: charts and the overview shared with the PDF) |
 | `demo.py` | synthetic statements in every format (also the test fixtures) |
 
-Run tests with `"%LOCALAPPDATA%\fintrack\venv\Scripts\python.exe" -m pytest`.
+Run tests with `"%LOCALAPPDATA%\fintrack\venv\Scripts\python.exe" -m pytest` on Windows and
+`.venv/bin/python -m pytest` on Linux and macOS.
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Never attach real statements
 to issues or pull requests.
 
 Natural next steps: credit-card statement import (so card spending is itemised instead of one
 "Credit Card Bill" line), other banks (add header synonyms and narration patterns), and a scheduled
-monthly report via Windows Task Scheduler (`fin import && fin report`).
+monthly report through Task Scheduler or cron (`fin import && fin report`).
 
 ## Disclaimer
 
