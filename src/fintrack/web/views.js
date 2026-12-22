@@ -126,7 +126,7 @@
         <button class="btn" id="tx-save" title="Save these filters as a view in the sidebar">★ Save view</button>
         <button class="btn" id="tx-export" title="Download what's shown as a spreadsheet">Export CSV</button>`) + `
       <div class="filters">
-        <input type="search" id="tx-q" placeholder="Search… try  swiggy >500   #goa   1499   cat:food" aria-label="Search transactions" autocomplete="off">
+        <input type="search" id="tx-q" placeholder="Search… try  swiggy >500   #goa   1499   cat:food" aria-label="Search transactions" autocomplete="off" spellcheck="false">
         <span id="tx-range" class="range-slot"></span>
         <label class="select"><span class="sr">Category</span><select id="tx-cat"></select></label>
         <button class="btn" id="tx-more-f" aria-haspopup="dialog">Filters</button>
@@ -502,7 +502,7 @@
     if (App.stale(seq)) return;
     const live = liveInput("#py-q");
     main.innerHTML = payeesHead(tab) + `<div id="dups"></div>
-      <div class="filters"><input type="search" id="py-q" placeholder="Search payees (any spelling)" value="${esc(q)}" aria-label="Search payees" autocomplete="off">
+      <div class="filters"><input type="search" id="py-q" placeholder="Search payees (any spelling)" value="${esc(q)}" aria-label="Search payees" autocomplete="off" spellcheck="false">
         <div class="seg" role="group" aria-label="Sort"><button class="${sort === "money" ? "on" : ""}" data-sort="money">Most money</button><button class="${sort === "name" ? "on" : ""}" data-sort="name">A–Z</button></div></div>
       <div id="py-list" class="tx-list"></div>
       <div class="selbar" id="py-bar" hidden><span id="py-n"></span><button class="btn primary" id="py-merge">Merge into one payee…</button><button class="btn" id="py-clear">Clear</button></div>`;
