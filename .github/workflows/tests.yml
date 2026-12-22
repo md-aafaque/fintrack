@@ -8,15 +8,25 @@ on:
 permissions:
   contents: read
 
+# a newer push to the same pull request replaces the run in progress
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHONUTF8: "1"
+
 jobs:
   test:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest, ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13"]
-    env:
-      PYTHONUTF8: "1"
+        include:
+          - os: macos-latest
+            python-version: "3.13"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -25,4 +35,13 @@ jobs:
           cache: pip
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e ".[dev]"
-      - run: python -m pytest
+      # shows which browser prints the PDFs on this system
+      - run: python -m fintrack doctor
+      - run: python -m pytest -ra
+      # what a new user does on Linux and macOS: setup.sh, a demo, and a PDF printed by a real browser
+      - if: runner.os != 'Windows'
+        run: |
+          ./setup.sh
+          ./fin demo
+          ./fin --project demo report --period 2026-10
+          ./fin --project demo check

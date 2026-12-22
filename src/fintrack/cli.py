@@ -8,6 +8,7 @@ import getpass
 import os
 import platform
 import shutil
+import subprocess
 import sys
 from datetime import date
 from pathlib import Path
@@ -44,9 +45,10 @@ from .config import CONFIG_NAME, Config, find_root, load_config
 from .defaults import DEFAULT_CONFIG_TOML
 from .importer import expand, inbox_files, run_import
 from .ledger import load_imports, load_ledger, save_ledger
-from .llm import LLMError, LLMUnavailable, Ollama, find_ollama, ollama_incomplete
+from .llm import LLMError, LLMUnavailable, Ollama, find_ollama, install_hint, ollama_incomplete
 from .narration import name_key
 from .parsing import StatementError
+from .printing import PrintError
 from .reconcile import balance_gaps, coverage, holes
 from .util import FileLockedError, fmt_date, fmt_inr, write_csv_atomic
 
@@ -59,6 +61,19 @@ def _money(x: float, signed: bool = False) -> str:
 
 def _today() -> date:
     return date.today()
+
+
+def _open_file(path: Path) -> bool:
+    """Open a file in the system's default app; False if there is no way to."""
+    if sys.platform == "win32":
+        os.startfile(path)  # noqa: S606
+        return True
+    opener = shutil.which("open" if sys.platform == "darwin" else "xdg-open")
+    if opener is None:
+        return False
+    subprocess.Popen([opener, str(path)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    return True
 
 
 def _account_label(acct: str) -> str:
@@ -475,12 +490,12 @@ def cmd_report(cfg: Config, args, con: Console) -> int:
     for spec in specs:
         period = _period(spec, edf, cfg)
         with con.status(f"Building report for {period.label}..."):
-            last = make_pdf(cfg, edf, cats, period, load_imports(cfg), _today(), layout=args.layout)
+            last = make_pdf(cfg, edf, cats, period, load_imports(cfg), _today(), layout=args.layout, basic=args.basic)
         con.print(f"Report: [bold]{last}[/]")
     if "onedrive" in str(cfg.reports_dir).lower():
         con.print("Reports are saved in OneDrive: open the OneDrive app on your phone to read them.", style="dim")
-    if args.open and last is not None and hasattr(os, "startfile"):
-        os.startfile(last)  # noqa: S606 - opens the PDF in the default viewer
+    if args.open and last is not None and not _open_file(last):
+        con.print("[yellow]Couldn't open it automatically:[/] this system has no xdg-open.")
     return 0
 
 
@@ -605,8 +620,7 @@ def cmd_status(cfg: Config, args, con: Console) -> int:
     elif not find_ollama():
         con.print("Local AI: Ollama not installed (optional) - see README")
     elif ollama_incomplete(find_ollama()) and not client.is_up():
-        con.print("Local AI: [yellow]Ollama install is incomplete[/] (runtime missing) - reinstall: "
-                  "winget install Ollama.Ollama")
+        con.print(f"Local AI: [yellow]Ollama install is incomplete[/] (runtime missing) - reinstall it from {install_hint()}")
     elif client.is_up():
         try:
             ok = client.has_model()
@@ -636,6 +650,7 @@ def cmd_categories(cfg: Config, args, con: Console) -> int:
 
 def cmd_doctor(cfg: Config, args, con: Console) -> int:
     from .fonts import font_set
+    from .printing import find_browser, no_browser_message
 
     con.print(f"Python {platform.python_version()} ({sys.executable})")
     for mod in ("pandas", "pdfplumber", "openpyxl", "xlrd", "matplotlib", "reportlab", "rich"):
@@ -643,9 +658,10 @@ def cmd_doctor(cfg: Config, args, con: Console) -> int:
             m = __import__(mod)
             con.print(f"  {mod} {getattr(m, '__version__', '?')}")
         except ImportError:
-            con.print(f"  [red]{mod} missing[/] - run setup.bat")
+            con.print(f"  [red]{mod} missing[/] - run {'setup.bat' if os.name == 'nt' else './setup.sh'}")
     fs = font_set()
     con.print(f"Report font: {Path(fs.regular).name} (rupee sign {'ok' if fs.rupee == '₹' else 'missing - using Rs'})")
+    con.print(f"PDF printing: {find_browser() or no_browser_message()}")
     con.print(f"Project: {cfg.root}")
     if "onedrive" in str(cfg.data_dir).lower():
         con.print("[yellow]Note:[/] your data folder is inside OneDrive, so statements and transactions.csv are "
@@ -744,6 +760,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--period", action="append", help="repeat for several reports (default: latest month)")
     sp.add_argument("--layout", choices=["phone", "a4"])
     sp.add_argument("--open", action="store_true", help="open the PDF when done")
+    sp.add_argument("--basic", action="store_true", help="plainer PDF that needs no browser")
     sp = add("ask", cmd_ask, "ask a question in plain English (uses the local AI)")
     sp.add_argument("question", nargs="*")
     sp.add_argument("--no-summary", action="store_true", help="free-form answers: show the table only")
@@ -774,7 +791,7 @@ def main(argv: list[str] | None = None) -> int:
         cfg = load_config(find_root(args.project))
         handler = getattr(args, "func", cmd_status)
         return handler(cfg, args, con) or 0
-    except (StatementError, FileLockedError, ValueError, LLMError) as exc:
+    except (StatementError, FileLockedError, ValueError, LLMError, PrintError) as exc:
         con.print(f"[red]Error:[/] {exc}")
         return 1
     except KeyboardInterrupt:

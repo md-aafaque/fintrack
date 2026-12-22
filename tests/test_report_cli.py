@@ -8,6 +8,7 @@ from fintrack import charts
 from fintrack.categorize import load_categories, load_merchants, load_overrides
 from fintrack.cli import main
 from fintrack.ledger import load_imports, load_ledger
+from fintrack.printing import find_browser
 from fintrack.report import generate
 
 TODAY = date(2026, 11, 16)
@@ -60,9 +61,9 @@ def test_cli_end_to_end(tmp_path, demo_files, capsys):
     assert "already imported" in capsys.readouterr().out
     for cmd in (["summary", "--period", "2026-10"], ["txns", "--limit", "5"], ["check"], ["categories"],
                 ["status"], ["sql", "SELECT category, COUNT(*) AS n FROM txns GROUP BY category"],
-                ["report", "--period", "2026-10"]):
+                ["report", "--period", "2026-10", *([] if find_browser() else ["--basic"])]):
         assert main(["--project", root, *cmd]) == 0, cmd
-    out = capsys.readouterr().out
+    out = " ".join(capsys.readouterr().out.split())  # a long temp path makes rich wrap inside the file name
     assert "All good" in out and "Money report 2026-10.pdf" in out
 
     assert main(["--project", root, "label", "SHREE BALAJI", "shopping"]) == 0
