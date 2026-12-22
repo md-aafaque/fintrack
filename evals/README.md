@@ -17,43 +17,85 @@ never touches your data: it builds the synthetic ledger that `fin demo` uses in 
 <!-- results: python evals/ask_eval.py --show -->
 | | Fills in a form (fintrack) | Writes SQL itself (baseline) |
 |---|---|---|
-| Completely right | **25 of 40 (62.5%)** | **25 of 40 (62.5%)** |
-| - questions the form has fields for | 25 of 30 | 19 of 30 |
-| - two-part and free-form questions | 0 of 10 | 6 of 10 |
-| Partly right | 5 | 1 |
-| Wrong | 10 | 11 |
-| No answer | 0 | 3 |
-| Time per question, median / p95 | 1.1 s / 1.3 s | 1.0 s / 4.1 s |
-| Model calls per question | 1.00 | 1.15 |
-| Prompt tokens per call | 1,096 | 1,124 |
+| Completely right | **34 of 40 (85%)** | **26 of 40 (65%)** |
+| - totals, categories, payees, comparisons, top N, periods | 28 of 30 | 20 of 30 |
+| - two-part and free-form | 6 of 10 | 6 of 10 |
+| Partly right | 2 | 1 |
+| Wrong | 2 | 9 |
+| No answer | 2 | 4 |
+| Time per question, median / p95 | 1.3 s / 2.7 s | 1.1 s / 5.0 s |
+| Questions sent to model-written SQL | 6 | 40 |
+| Model calls per question | 1.18 | 1.27 |
+| Prompt tokens per call | 1,553 | 1,466 |
 
 | Completely right, by type | Fills in a form (fintrack) | Writes SQL itself (baseline) |
 |---|---|---|
 | totals | 5/5 | 4/5 |
-| categories | 5/5 | 4/5 |
-| payees | 4/5 | 3/5 |
-| comparisons | 4/5 | 2/5 |
-| top N | 4/5 | 4/5 |
-| periods | 3/5 | 2/5 |
-| two-part | 0/5 | 3/5 |
-| free-form | 0/5 | 3/5 |
+| categories | 4/5 | 4/5 |
+| payees | 4/5 | 1/5 |
+| comparisons | 5/5 | 3/5 |
+| top N | 5/5 | 5/5 |
+| periods | 5/5 | 3/5 |
+| two-part | 3/5 | 3/5 |
+| free-form | 3/5 | 3/5 |
 
-Run on 2026-12-22 with `qwen2.5:3b` (3.1B, Q4_K_M, digest `357c53fb659c`) on Ollama 0.32.15, 100% on the GPU. AMD Ryzen 5 5600H with Radeon Graphics, 7.4 GB RAM, AMD Radeon(TM) Graphics, Radeon RX 5500M, Windows 11 Home Single Language. fintrack 0.1.0.
+Only the form is right on 9 questions, and only the baseline on 1. If the two were equally good, a split at least this uneven would have a probability of 0.02 (exact McNemar test).
+
+Run on 2026-12-22 with `qwen2.5:3b` (3.1B, Q4_K_M, digest `357c53fb659c`) on Ollama 0.32.15, 100% on the GPU. AMD Ryzen 5 5600H with Radeon Graphics, 7.4 GB RAM, AMD Radeon(TM) Graphics, Radeon RX 5500M, Windows 11 Home Single Language. fintrack 0.1.0 at commit `b2ac50f`.
 <!-- end of results -->
 
 Every answer, with the form or SQL behind it, is in [`results/`](results/).
 
-Forty questions is a small set: one question is 2.5 points, so a gap of two or three questions could be luck.
+Forty questions is a small set: one question is 2.5 points, and the 95% interval around 34 of 40 is 71% to 93%.
+
+## Before and after
+
+The first run was on `fin ask` as released in 0.1.0, and it showed no advantage over plain text-to-SQL. The tuning set
+showed why, and each problem is now fixed in code or in the prompt:
+
+- Questions the form has no field for ("orders over ₹400", "on weekends") were forced into the closest form. The model
+  is told to say so, but never did. Code now checks for them and uses the free-form query.
+- Two-part questions ("my income and my spending") had room for one figure.
+- A period that code couldn't read silently became all the data, and "top 3 months" listed the first three.
+- The model made up periods (an "average Uber fare" for this month) and dropped categories ("top 3 subscriptions").
+- The free-form query's prompt had no worked examples (the baseline already had eight), and it offered a signed `amount`
+  column that the model misread. Both now share the same twelve examples, without that column.
+
+| Completely right | fintrack 0.1.0 | Now |
+|---|---|---|
+| Fills in a form (fintrack) | 25 of 40 (62.5%) | **34 of 40 (85%)** |
+| - totals | 5/5 | 5/5 |
+| - categories | 5/5 | 4/5 |
+| - payees | 4/5 | 4/5 |
+| - comparisons | 4/5 | 5/5 |
+| - top N | 4/5 | 5/5 |
+| - periods | 3/5 | 5/5 |
+| - two-part | 0/5 | 3/5 |
+| - free-form | 0/5 | 3/5 |
+| Writes SQL itself (baseline) | 25 of 40 (62.5%) | **26 of 40 (65%)** |
+| - totals | 4/5 | 4/5 |
+| - categories | 4/5 | 4/5 |
+| - payees | 3/5 | 1/5 |
+| - comparisons | 2/5 | 3/5 |
+| - top N | 4/5 | 5/5 |
+| - periods | 2/5 | 3/5 |
+| - two-part | 3/5 | 3/5 |
+| - free-form | 3/5 | 3/5 |
+
+On the tuning set the form went from 23 to 40 of 40 and the baseline from 25 to 29. Held out, the form gets 34: that
+difference is why there are two sets. The held-out set was run once before these changes and once after, and its
+individual answers weren't looked at in between. (The second run first stopped on a crash, before showing any score: the
+model had listed twelve months as the period. The fix was the existing rule that a period code can't read goes to the
+free-form query.)
 
 ## What is compared
 
 Both modes use the same model, the same table and a prompt of about the same length.
 
-- **Fills in a form** is `fin ask` as shipped: one call to the model. If the model marks a question as something the
-  form can't express, `fin ask` falls back to model-written SQL.
-- **Writes SQL itself** is fintrack's own SQL prompt used for every question. It gets the same eight worked examples as
-  the form, answered in SQL. If a query fails or finds nothing it gets up to two more tries, so the baseline can use
-  more model calls than the form.
+- **Fills in a form** is `fin ask` as shipped. The model fills in the form in one call. If code finds that the form
+  doesn't fit the question, or the model says so, `fin ask` falls back to model-written SQL.
+- **Writes SQL itself** is that same fallback, used for every question. Its prompt has the same twelve worked examples
+  as the form's, answered in SQL. If a query fails or finds nothing it gets up to two more tries.
 
 The table both modes query already has clean `category`, `spend` and `income` columns. The eval measures answering
 questions, not sorting transactions into categories.
@@ -68,7 +110,8 @@ was right across 24 test questions; those questions weren't kept, and that resul
 - **Tuning set**: for finding problems and trying out fixes.
 - **Held-out set**: the published numbers. It was written before anything in `fin ask` was changed because of this
   eval, and nothing is tuned on it. It has the same author and question types as the tuning set, so it shows whether a
-  fix works on new questions of a known kind, not on every question people might ask.
+  fix works on new questions of a known kind, not on every question people might ask. A unit test checks that no worked
+  example in the prompts is nearly the same as a question in either set.
 
 The right answers come from the raw transactions that `fintrack.demo` generates, using plain Python sums and hand-made
 category labels. They don't use fintrack's importer, categoriser, analytics or `ask` code. The unit tests check that
