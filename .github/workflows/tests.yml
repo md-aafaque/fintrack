@@ -8,15 +8,20 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTHONUTF8: "1"
+
 jobs:
   test:
-    runs-on: windows-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest, ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13"]
-    env:
-      PYTHONUTF8: "1"
+        include:
+          - os: macos-latest
+            python-version: "3.13"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -25,4 +30,23 @@ jobs:
           cache: pip
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e ".[dev]"
-      - run: python -m pytest
+      # shows which browser prints the PDFs on this system
+      - run: python -m fintrack doctor
+      - run: python -m pytest -ra
+
+  # what a new user does on Linux or macOS: setup.sh, a demo, and a PDF printed by a real browser
+  launcher:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: ./setup.sh
+      - run: ./fin demo
+      - run: ./fin --project demo report --period 2026-10
+      - run: ./fin --project demo check
