@@ -1,0 +1,31 @@
+{
+ "model": "qwen2.5:3b",
+ "digest": "357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b",
+ "recorded": "2026-12-22",
+ "replies": {
+  "How much did I spend on food last month?": [
+   "{\"metric\": \"spend\", \"also\": \"none\", \"period\": \"last-month\", \"compare\": \"none\", \"group_by\": \"none\", \"categories\": [\"Food & Dining\"], \"payees\": [], \"top\": 0}"
+  ],
+  "How much did I pay Swiggy vs Zomato in 2026?": [
+   "{\"metric\": \"spend\", \"also\": \"none\", \"period\": \"2026\", \"compare\": \"none\", \"group_by\": \"payee\", \"categories\": [], \"payees\": [\"SWIGGY\", \"ZOMATO\"], \"top\": 0}"
+  ],
+  "How many Swiggy orders over 500 did I have in October?": [
+   "{\"metric\": \"count\", \"also\": \"none\", \"period\": \"2026-10\", \"compare\": \"none\", \"group_by\": \"none\", \"categories\": [], \"payees\": [\"SWIGGY\"], \"top\": 0}"
+  ],
+  "Compare my spending this year with last year": [
+   "{\"metric\": \"spend\", \"also\": \"none\", \"period\": \"this-year,last-year\", \"compare\": \"none\", \"group_by\": \"none\", \"categories\": [], \"payees\": [], \"top\": 0}"
+  ],
+  "What were my 3 largest payments last month?": [
+   "{\"metric\": \"spend\", \"also\": \"none\", \"period\": \"last-month\", \"compare\": \"none\", \"group_by\": \"none\", \"categories\": [], \"payees\": [], \"top\": 0}"
+  ],
+  "Top 5 payees this financial year": [
+   "{\"metric\": \"spend\", \"also\": \"none\", \"period\": \"this-fy\", \"compare\": \"none\", \"group_by\": \"payee\", \"categories\": [], \"payees\": [], \"top\": 5}"
+  ],
+  "My income and my spending in FY2025-26": [
+   "{\"metric\": \"income\", \"also\": \"spend\", \"period\": \"FY2025-26\", \"compare\": \"none\", \"group_by\": \"none\", \"categories\": [], \"payees\": [], \"top\": 0}"
+  ],
+  "How much did I spend on weekends last month?": [
+   "```sql\nSELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE weekday IN ('Sat', 'Sun') AND month = '2026-10'\n```"
+  ]
+ }
+}

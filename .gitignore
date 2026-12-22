@@ -11,6 +11,7 @@ statements/
 reports/
 # Sample project; "fin demo" regenerates it.
 demo/
+live-demo/
 *.pdf
 *.xls
 *.xlsx

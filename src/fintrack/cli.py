@@ -680,16 +680,33 @@ def cmd_doctor(cfg: Config, args, con: Console) -> int:
 
 
 def cmd_demo(cfg: Config, args, con: Console) -> int:
-    from .demo import OWNER, write_demo_statements
-    from .report import generate
+    from . import live_demo
 
     root = Path(args.dir).resolve() if args.dir else cfg.root / "demo"
-    if root.exists() and (root / "data").exists():
-        if not args.reset:
-            con.print(f"Demo already exists at {root}. Use --reset to rebuild it.")
-            return 0
+    if args.reset and root.exists():
+        live_demo.check_disposable(root)
         for sub in ("data", "inbox", "statements", "reports"):
             shutil.rmtree(root / sub, ignore_errors=True)
+        (root / live_demo.SEAL).unlink(missing_ok=True)
+    elif root.exists() and any(root.iterdir()):
+        if args.serve:
+            live_demo.serve(root, args.port, con.print)  # refuses a folder that isn't an untouched demo
+        elif (root / "data").exists():
+            con.print(f"Demo already exists at {root}. Use --reset to rebuild it.")
+        else:
+            raise ValueError(f"{root} has other files in it. Choose a new folder with --dir.")
+        return 0
+    rc = _build_demo(cfg, root, args.llm, con)
+    if args.serve and rc == 0:
+        live_demo.serve(root, args.port, con.print)
+    return rc
+
+
+def _build_demo(cfg: Config, root: Path, llm: bool, con: Console) -> int:
+    from . import live_demo
+    from .demo import OWNER, write_demo_statements
+    from .printing import make_pdf
+
     root.mkdir(parents=True, exist_ok=True)
     text = DEFAULT_CONFIG_TOML.replace("self_names = []", f'self_names = ["{OWNER}"]')
     text = text.replace('model = "qwen2.5:3b"', f'model = "{cfg.llm.model}"')
@@ -699,13 +716,18 @@ def cmd_demo(cfg: Config, args, con: Console) -> int:
     paths = write_demo_statements(dcfg.inbox_dir)
     con.print(f"Wrote {len(paths)} synthetic statements (CSV, Excel, HTML-as-XLS, ruled and plain PDF) to {dcfg.inbox_dir}")
     rc = cmd_import(dcfg, argparse.Namespace(files=[], password=None, account=None, force=False, dry_run=False,
-                                             no_llm=not args.llm), con)
+                                             no_llm=not llm), con)
     ledger, edf, cats, _ = _load(dcfg)
     imports = load_imports(dcfg)
-    for spec in ("2026-10", "FY2025-26"):
+    dcfg.report.latest_copy = False
+    for spec in ("FY2025-26", "2026-10"):
         period = an.parse_period(spec, _today(), dcfg.report.fy_start_month)
-        out = generate(dcfg, edf, cats, period, imports, _today())
+        try:
+            out = make_pdf(dcfg, edf, cats, period, imports, _today())
+        except PrintError:  # no browser: the plainer layout doesn't need one
+            out = make_pdf(dcfg, edf, cats, period, imports, _today(), basic=True)
         con.print(f"Sample report: [bold]{out}[/]")
+    live_demo.seal(root)
     con.print(f"Try:  fin --project \"{root}\" summary   |   fin --project \"{root}\" ask \"where did my money go in 2026?\"")
     return rc
 
@@ -775,6 +797,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--dir", help="where to create it (default: ./demo)")
     sp.add_argument("--llm", action="store_true", help="also run the local AI on the demo data")
     sp.add_argument("--reset", action="store_true", help="rebuild an existing demo")
+    sp.add_argument("--serve", action="store_true", help="run it as a public, read-only website (see docs/live-demo.md)")
+    sp.add_argument("--port", type=int, help="port for --serve (default: the PORT environment variable, or 8000)")
     return p
 
 
