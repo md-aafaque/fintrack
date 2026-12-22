@@ -108,7 +108,7 @@ def run_import(cfg: Config, paths: list[Path], *, password: str | None = None, a
             stmt = None if digest in known else parse_statement(
                 p, password, cfg.default_bank, cfg.default_account, card=is_card((account or "").upper()))
         except StatementError as exc:
-            results.append(FileResult(p, "failed", str(exc)))
+            results.append(FileResult(p, "failed", str(exc).removeprefix(f"{p.name}: ")))
             continue
         files.append((p, digest, stmt))
 

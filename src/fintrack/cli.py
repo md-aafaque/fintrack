@@ -7,6 +7,7 @@ import difflib
 import getpass
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -59,6 +60,21 @@ from .util import FileLockedError, account_label, fmt_date, fmt_inr, write_csv_a
 
 def _money(x: float, signed: bool = False) -> str:
     return fmt_inr(x, signed=signed)
+
+
+class _Console(Console):
+    """Rich takes the "[oct]" of "statement [oct].pdf" for a style and leaves it out, and turns ":tea:" into a picture.
+    Here only our own styles count, so files, narrations and paths are printed as they are."""
+
+    STYLES = {"[bold]", "[cyan]", "[green]", "[red]", "[yellow]", "[/]"}
+
+    def __init__(self, **options):
+        super().__init__(highlight=False, emoji=False, **options)
+
+    def render_str(self, text: str, *, markup: bool | None = None, **options):
+        if markup is not False:  # a tag after a backslash is plain text to Rich, and two of them are one backslash
+            text = re.sub(r"(\\*)(\[[a-z#/@][^[]*?])", lambda m: m[1] * 2 + ("" if m[2] in self.STYLES else "\\") + m[2], text)
+        return super().render_str(text, markup=markup, **options)
 
 
 def _today() -> date:
@@ -807,7 +823,7 @@ def main(argv: list[str] | None = None) -> int:
             pass
     parser = build_parser()
     args = parser.parse_args(argv)
-    con = Console(highlight=False)
+    con = _Console()
     try:
         cfg = load_config(find_root(args.project))
         handler = getattr(args, "func", cmd_status)
