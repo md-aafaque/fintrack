@@ -21,12 +21,12 @@ never touches your data: it builds the synthetic ledger that `fin demo` uses in 
 | - totals, categories, payees, comparisons, top N, periods | 28 of 30 | 20 of 30 |
 | - two-part and free-form | 6 of 10 | 6 of 10 |
 | Partly right | 2 | 1 |
-| Wrong | 2 | 9 |
-| No answer | 2 | 4 |
-| Time per question, median / p95 | 1.3 s / 2.7 s | 1.1 s / 5.0 s |
-| Questions sent to model-written SQL | 6 | 40 |
-| Model calls per question | 1.18 | 1.27 |
-| Prompt tokens per call | 1,553 | 1,466 |
+| Wrong | 2 | 8 |
+| No answer | 2 | 5 |
+| Time per question, median / p95 | 1.4 s / 2.9 s | 1.3 s / 5.5 s |
+| Questions sent to model-written SQL | 5 | 40 |
+| Model calls per question | 1.18 | 1.30 |
+| Prompt tokens per call | 1,555 | 1,468 |
 
 | Completely right, by type | Fills in a form (fintrack) | Writes SQL itself (baseline) |
 |---|---|---|
@@ -41,7 +41,7 @@ never touches your data: it builds the synthetic ledger that `fin demo` uses in 
 
 Only the form is right on 9 questions, and only the baseline on 1. If the two were equally good, a split at least this uneven would have a probability of 0.02 (exact McNemar test).
 
-Run on 2026-12-22 with `qwen2.5:3b` (3.1B, Q4_K_M, digest `357c53fb659c`) on Ollama 0.32.15, 100% on the GPU. AMD Ryzen 5 5600H with Radeon Graphics, 7.4 GB RAM, AMD Radeon(TM) Graphics, Radeon RX 5500M, Windows 11 Home Single Language. fintrack 0.1.0 at commit `b2ac50f`.
+Run on 2026-12-22 with `qwen2.5:3b` (3.1B, Q4_K_M, digest `357c53fb659c`) on Ollama 0.32.15, 100% on the GPU. AMD Ryzen 5 5600H with Radeon Graphics, 7.4 GB RAM, AMD Radeon(TM) Graphics, Radeon RX 5500M, Windows 11 Home Single Language. fintrack 0.1.0 at commit `81cf1ea`.
 <!-- end of results -->
 
 Every answer, with the form or SQL behind it, is in [`results/`](results/).
@@ -88,12 +88,17 @@ individual answers weren't looked at in between. (The second run first stopped o
 model had listed twelve months as the period. The fix was the existing rule that a period code can't read goes to the
 free-form query.)
 
+A third run followed one more change: code now reads "my largest payment" and "orders over ₹500" by itself instead of
+sending them to the free-form query. That came from trying the app, not from either set, and it left both scores as they
+were. The numbers above are from this last run, because they should describe the code in this repository.
+
 ## What is compared
 
 Both modes use the same model, the same table and a prompt of about the same length.
 
-- **Fills in a form** is `fin ask` as shipped. The model fills in the form in one call. If code finds that the form
-  doesn't fit the question, or the model says so, `fin ask` falls back to model-written SQL.
+- **Fills in a form** is `fin ask` as shipped. The model fills in the form in one call, after code has read any amount
+  limit or word like "largest" itself. If code finds that the form doesn't fit the question, or the model says so,
+  `fin ask` falls back to model-written SQL.
 - **Writes SQL itself** is that same fallback, used for every question. Its prompt has the same twelve worked examples
   as the form's, answered in SQL. If a query fails or finds nothing it gets up to two more tries.
 
