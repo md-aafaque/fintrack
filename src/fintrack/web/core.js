@@ -437,7 +437,7 @@
                  ["import", "⇪", "Import statements"], ["reports", "⎙", "Reports"], ["settings", "⚙", "Settings"]];
   App.palette = function () {
     const dlg = $("#dialog");
-    dlg.innerHTML = `<div class="dlg palette"><input type="search" id="pal-in" placeholder="Search payees, categories, tags, dates (14 oct), amounts (₹1499)…" aria-label="Search everything" autocomplete="off">
+    dlg.innerHTML = `<div class="dlg palette"><input type="search" id="pal-in" placeholder="Search payees, categories, tags, dates (14 oct), amounts (₹1499)…" aria-label="Search everything" autocomplete="off" spellcheck="false">
       <div id="pal-res" class="pal-res" role="listbox"></div><p class="muted small">↑↓ to move · Enter to open · Esc to close</p></div>`;
     if (!dlg.open) dlg.showModal();
     const input = $("#pal-in", dlg), res = $("#pal-res", dlg);

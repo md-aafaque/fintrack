@@ -2,4 +2,5 @@
 # Windows batch files must keep CRLF line endings or cmd.exe can misparse them.
 *.bat text eol=crlf
 *.png binary
+*.gif binary
 *.ttf binary

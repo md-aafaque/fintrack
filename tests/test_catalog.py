@@ -124,3 +124,9 @@ def test_server_undo_restores_previous_labels(people):
     assert (load_ledger(people)["counterparty_key"] == "PRIYANAIR").sum() == 0
     app.undo({})
     assert (load_ledger(people)["counterparty_key"] == "PRIYANAIR").sum() == 2
+
+
+def test_demo_shows_what_a_possible_duplicate_looks_like(imported_project):
+    found = catalog.duplicate_suggestions(load_ledger(imported_project), imported_project)
+    assert {tuple(sorted(m["name"] for m in g["members"])) for g in found} == {
+        ("Ankit Kumar Verma", "Ankit Verma"), ("Manjunath S", "Manjunatha S")}
