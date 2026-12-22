@@ -12,7 +12,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..util import _DATE_TOKEN, parse_amount, parse_date, sha256_file
+from ..util import _DATE_TOKEN, is_card, parse_amount, parse_date, sha256_file
+from . import cards
 from . import grid as gridmod
 from .model import (
     NoTransactionsFound,
@@ -36,7 +37,7 @@ _DATE = "(?:" + _DATE_TOKEN.pattern[1:]  # same pattern, non-capturing
 _PERIOD = re.compile(rf"(?:period|from|between)\s*:?\s*({_DATE})\s*(?:to|till|until|-|–)\s*:?\s*({_DATE})", re.I)
 _OPENING = re.compile(r"opening\s+balance[^0-9\-]{0,30}(-?[\d,]+\.\d{1,2})", re.I)
 _CLOSING = re.compile(r"closing\s+balance[^0-9\-]{0,30}(-?[\d,]+\.\d{1,2})", re.I)
-_BANKS = [("KOTAK", r"kotak"), ("HDFC", r"hdfc\s+bank"), ("ICICI", r"icici\s+bank"), ("SBI", r"state bank of india"),
+_BANKS = [("KOTAK", r"kotak"), ("HDFC", r"hdfc\s+bank"), ("ICICI", r"icici\s+bank"), ("SBI", r"state bank of india|\bsbi card"),
           ("AXIS", r"axis\s+bank"), ("IDFC", r"idfc\s+first"), ("YES", r"yes\s+bank")]
 _IFSC = re.compile(r"IFSC(?:\s*code)?[^A-Z0-9]{0,20}([A-Z]{4})0[A-Z0-9]{6}\b", re.I)
 _IFSC_BANKS = {"KKBK": "KOTAK", "HDFC": "HDFC", "ICIC": "ICICI", "SBIN": "SBI", "UTIB": "AXIS", "IDFB": "IDFC", "YESB": "YES"}
@@ -101,8 +102,75 @@ def _evaluate(method: str, grid, cuts_words: bool = False, unquoted: bool = Fals
     return _Candidate(method, res, txns, breaks if res.has_balance_col else [], warnings)
 
 
+# --------------------------------------------------------------------------- credit cards
+
+_CARD_TITLES = {"billingamountsign": "ICICI", "primary addon customer name": "HDFC"}  # only their card statements have these
+_CARD_SIGNS = [re.compile(r"\bcredit cards?\b", re.I), re.compile(r"\b(total|minimum) (amount |payment )?dues?\b", re.I)]
+
+
+@dataclass
+class _Card:
+    method: str
+    table: cards.Table
+    check: cards.Check
+    text: str  # everything but the transactions
+    dated: list[str]  # the date of the statement
+
+
+def _read_card(grids: list[tuple[str, list]], phrases: list[list[dict]] | None, sure: bool) -> _Card | None:
+    """The best reading of a credit card's statement, or None if this isn't one."""
+    tables = [(method, cards.extract(grid)) for method, grid in grids]
+    if not any(t.txns for _, t in tables):
+        return None
+    text = "\n".join(t.text for _, t in tables)
+    titles = {title for _, t in tables for title in t.header}
+    signs = [cards.last_digits(text), *(rx.search(text) for rx in _CARD_SIGNS)]
+    if not (sure or _CARD_TITLES.keys() & titles or sum(map(bool, signs)) >= 2):
+        return None
+    if phrases is not None:  # in a PDF, titles and figures are found by their position
+        lines = [[cards.Cell(p["text"], p["x0"], p["x1"]) for p in line] for line in phrases]
+        lines = [line for line in lines if not _is_payment(" ".join(c.text for c in line))]
+    else:
+        lines = [cells for _, t in tables for cells in t.rest]
+    labels = cards.read_labels(lines)
+    best = max(((method, t, cards.check(t.txns, labels)) for method, t in tables if t.txns),
+               key=lambda c: (c[2].ok is True, len(c[1].txns)))
+    return _Card(*best, text, labels["dated"])
+
+
+def _is_payment(line: str) -> bool:
+    """A date and a text. The summary has lines that start with a date too, but only with other dates after it."""
+    return bool(re.match(_DATE, line, re.I) and re.search(r"[A-Za-z]{3}", re.sub(_DATE, "", line, flags=re.I)))
+
+
+def _card_statement(path: Path, file_type: str, found: _Card, default_bank: str, default_account: str) -> ParsedStatement:
+    txns, check, meta = found.table.txns, found.check, _extract_meta(found.text)
+    bank = meta.bank or next((b for title, b in _CARD_TITLES.items() if title in found.table.header), default_bank)
+    last4 = cards.last_digits(found.text)
+    if last4:
+        account = f"{bank}-CARD-{last4}"
+    else:
+        account = default_account.upper() if is_card(default_account.upper()) else f"{bank}-CARD-MAIN"
+    start, end = meta.period_start, meta.period_end
+    if not (start and end and start <= txns[-1].date <= end):  # none, or that of an offer in the small print
+        end = next((d for d in map(parse_date, found.dated) if d and d >= txns[-1].date), None)
+        start = cards.month_before(end) if end else None
+    return ParsedStatement(
+        path=path, sha256=sha256_file(path), file_type=file_type, method=found.method, bank=bank, account=account,
+        account_known=not account.endswith("-MAIN"),
+        period_start=start or txns[0].date, period_end=end or txns[-1].date,
+        opening_balance=check.before, closing_balance=check.due, txns=txns, chain_breaks=[], has_balance=False,
+        warnings=[] if check.ok is not None else [
+            "No totals found in the statement: its amounts can't be checked, and a missing month can't be noticed."],
+        card=True, adds_up=check.ok, problem=check.problem,
+    )
+
+
+# --------------------------------------------------------------------------- all statements
+
 def parse_statement(path: str | os.PathLike, password: str | None = None,
-                    default_bank: str = "KOTAK", default_account: str = "") -> ParsedStatement:
+                    default_bank: str = "KOTAK", default_account: str = "", card: bool = False) -> ParsedStatement:
+    """card: the user says that this is a credit card's statement. Otherwise the file has to show it."""
     path = Path(path)
     if not path.is_file():
         raise StatementError(f"{path}: file not found")
@@ -118,10 +186,15 @@ def parse_statement(path: str | os.PathLike, password: str | None = None,
         try:
             texts.append(pdfmod.meta_text(pdf))
             pdf_bank = find_bank(texts[0]) or find_bank(pdfmod.signature(pdf))
-            for method, grid in pdfmod.candidates(pdf):
+            for method, grid in pdfmod.candidates(pdf.pages):
                 cand = _evaluate(method, grid, cuts_words=pdf_bank in _CUTS_WORDS)
                 if best is None or cand.score > best.score:
                     best = cand
+            if card or best is None or not best.result.has_balance_col:
+                pages = [page.dedupe_chars() for page in pdf.pages]  # some titles are drawn twice, to make them bold
+                found = _read_card(list(pdfmod.candidates(pages, cards.read_amount)), pdfmod.phrases(pages[:2]), card)
+                if found:
+                    return _card_statement(path, file_type, found, default_bank, default_account)
         finally:
             pdf.close()
     else:
@@ -131,6 +204,10 @@ def parse_statement(path: str | os.PathLike, password: str | None = None,
         for cand in cands:
             if best is None or cand.score > best.score:
                 best = cand
+        if card or best is None or not best.result.has_balance_col:
+            found = _read_card(tables, None, card)
+            if found:
+                return _card_statement(path, file_type, found, default_bank, default_account)
         # small info tables (account number, period) that sit beside the transaction table
         texts.extend(line for c in cands if c is not best and not c.result.header_found for line in c.result.preamble)
 
@@ -148,7 +225,7 @@ def parse_statement(path: str | os.PathLike, password: str | None = None,
         meta.bank = meta.bank or "HDFC"  # its text file has only the table, but this title gives it away
     bank = meta.bank or default_bank
     other = default_account.upper().split("-")[0]
-    if meta.bank and other != meta.bank and other in {code for code, _ in _BANKS}:
+    if is_card(default_account.upper()) or meta.bank and other != meta.bank and other in {code for code, _ in _BANKS}:
         default_account = ""  # it is at another bank
     if meta.last4:
         account = f"{bank}-{meta.last4}"

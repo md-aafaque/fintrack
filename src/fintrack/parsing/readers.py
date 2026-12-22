@@ -42,6 +42,8 @@ def _decode(data: bytes) -> str:
 
 def read_csv_grid(path: Path) -> list[tuple[str, Grid]]:
     text = _decode(path.read_bytes())
+    if "~|~" in text:  # HDFC's credit cards
+        return [("csv", [line.split("~|~") for line in text.splitlines()])]
     sample = text[:20000]
     try:
         dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
