@@ -173,8 +173,8 @@ month's report as soon as the month is complete. What is left for you is to down
 - It runs at 09:00 (or `--at 21:30`), or later if the computer was off then, as long as you are logged in.
   Task Scheduler does this on Windows, launchd on macOS and systemd on Linux; without systemd, you get
   the line for cron. It needs no administrator rights.
-- `fin schedule` shows what the last run did (all of them are in `data/schedule.log`) and which statement
-  it is waiting for. `fin schedule run` does it all now.
+- `fin schedule` shows what the last run did and which statement it is waiting for. The last 60 runs are in
+  `data/schedule.log`. `fin schedule run` does it all now.
 - It can't ask you for the password of a locked PDF, so the file stays in the inbox until you run
   `fin import`. On Windows, you can set `FIN_PDF_PASSWORD` for your account instead
   ([see below](#your-data)).
