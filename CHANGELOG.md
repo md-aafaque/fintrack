@@ -22,6 +22,7 @@ All notable changes to this project are documented here. The format follows
 - `fin ask --no-summary` showed nothing at all when the result was a single number.
 - App: messages now appear in front of an open dialog. On a phone, the dialog covered them completely.
 - App: the category picker offers "＋ Create" only when you typed a new name.
+- `fin ui` no longer prints an error in its window when you open another page before the last one has loaded.
 - `setup.sh` on an Intel Mac installs ready-made libraries. Before, it compiled one, which needs a Rust compiler.
 
 ## [0.2.0] - 2026-12-22
