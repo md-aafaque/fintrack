@@ -126,7 +126,7 @@
         <button class="btn" id="tx-save" title="Save these filters as a view in the sidebar">★ Save view</button>
         <button class="btn" id="tx-export" title="Download what's shown as a spreadsheet">Export CSV</button>`) + `
       <div class="filters">
-        <input type="search" id="tx-q" placeholder="Search… try  swiggy >500   #goa   1499   cat:food" aria-label="Search transactions" autocomplete="off">
+        <input type="search" id="tx-q" placeholder="Search… try  swiggy >500   #goa   1499   cat:food" aria-label="Search transactions" autocomplete="off" spellcheck="false">
         <span id="tx-range" class="range-slot"></span>
         <label class="select"><span class="sr">Category</span><select id="tx-cat"></select></label>
         <button class="btn" id="tx-more-f" aria-haspopup="dialog">Filters</button>
@@ -502,7 +502,7 @@
     if (App.stale(seq)) return;
     const live = liveInput("#py-q");
     main.innerHTML = payeesHead(tab) + `<div id="dups"></div>
-      <div class="filters"><input type="search" id="py-q" placeholder="Search payees (any spelling)" value="${esc(q)}" aria-label="Search payees" autocomplete="off">
+      <div class="filters"><input type="search" id="py-q" placeholder="Search payees (any spelling)" value="${esc(q)}" aria-label="Search payees" autocomplete="off" spellcheck="false">
         <div class="seg" role="group" aria-label="Sort"><button class="${sort === "money" ? "on" : ""}" data-sort="money">Most money</button><button class="${sort === "name" ? "on" : ""}" data-sort="name">A–Z</button></div></div>
       <div id="py-list" class="tx-list"></div>
       <div class="selbar" id="py-bar" hidden><span id="py-n"></span><button class="btn primary" id="py-merge">Merge into one payee…</button><button class="btn" id="py-clear">Clear</button></div>`;
@@ -767,6 +767,13 @@
   // ================================================================ ask
   const chat = [];
   let paintChat = () => {};  // the Ask page currently on screen; an answer may arrive after you left and came back
+  function answerTable(columns, rows) {
+    const isNumber = v => /^([+\u2212-]?₹?\d[\d,.]*%?|-)$/.test(v);  // names and dates stay on the left
+    const cls = columns.map((_, i) => i && rows.every(r => isNumber(r[i])) ? "num" : "");
+    return `<div class="table-wrap"><table class="tbl"><thead><tr>${columns.map((c, i) => `<th class="${cls[i]}">${esc(c)}</th>`).join("")}</tr></thead>
+      <tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td class="${cls[i]}">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  }
+
   V.ask = async function (main) {
     if (!has()) return noData(main);
     const ai = App.state.meta.ai.state;
@@ -785,8 +792,7 @@
         ? `<div class="msg user">${esc(m.text)}</div>`
         : `<div class="msg bot">${m.pending ? `<span class="typing"><i></i><i></i><i></i></span> <span class="muted">${esc(m.text)}</span>`
           : m.error ? `<span class="bad">${esc(m.error)}</span>`
-          : `<div class="answer">${esc(m.text)}</div>${m.rows && m.rows.length ? `<div class="table-wrap"><table class="tbl"><thead><tr>${m.columns.map((c, i) => `<th class="${i ? "num" : ""}">${esc(c)}</th>`).join("")}</tr></thead>
-              <tbody>${m.rows.map(r => `<tr>${r.map((c, i) => `<td class="${i ? "num" : ""}">${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : ""}
+          : `<div class="answer">${esc(m.text)}</div>${m.rows && m.rows.length ? answerTable(m.columns, m.rows) : ""}
               <div class="how">${m.mode === "sql" ? '<span class="badge warn">free-form query</span> check the SQL: ' + esc(m.sql) : "Understood as: " + esc(m.understood || "")}</div>`}</div>`).join("")
         : `<div class="empty small-empty"><p>Ask in plain English. Numbers always come from your data; the AI only works out what you mean.</p></div>`;
       window.scrollTo(0, document.body.scrollHeight);
