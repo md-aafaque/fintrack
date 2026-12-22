@@ -886,6 +886,8 @@ def make_handler(app: App, allowed_hosts: set[str]):
                 return self._json({"error": str(exc)}, exc.status)
             except (ValueError, LLMError, PrintError) as exc:
                 return self._json({"error": str(exc)}, 400)
+            except ConnectionError:
+                pass  # you opened another page before this reply was complete
             except Exception as exc:  # noqa: BLE001
                 traceback.print_exc()
                 return self._json({"error": f"Unexpected error: {exc}"}, 500)
