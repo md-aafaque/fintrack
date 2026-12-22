@@ -104,11 +104,20 @@ def custom_period(start: date, end: date) -> Period:
     return Period(start, end, "custom", label, label)
 
 
+def day_period(d: date) -> Period:
+    return Period(d, d, "custom", fmt_date(d), fmt_date(d))
+
+
 def parse_period(spec: str, today: date, fy_start: int = 4) -> Period:
     s = spec.strip().lower().replace("_", "-").replace(" ", "-")
     fy_start_year = today.year if today.month >= fy_start else today.year - 1
     q_now = (today.month - 1) // 3 + 1
+    monday = today - timedelta(days=today.weekday())
     rel = {
+        "today": lambda: day_period(today),
+        "yesterday": lambda: day_period(today - timedelta(days=1)),
+        "this-week": lambda: custom_period(monday, monday + timedelta(days=6)),
+        "last-week": lambda: custom_period(monday - timedelta(days=7), monday - timedelta(days=1)),
         "this-month": lambda: month_period(today.year, today.month),
         "last-month": lambda: month_period(*((today.year, today.month - 1) if today.month > 1 else (today.year - 1, 12))),
         "this-quarter": lambda: quarter_period(today.year, q_now),
@@ -139,10 +148,24 @@ def parse_period(spec: str, today: date, fy_start: int = 4) -> Period:
     if m := re.fullmatch(r"fy-?(\d{2}|\d{4})", s):
         end_year = int(m[1]) + (2000 if len(m[1]) == 2 else 0)
         return fy_period(end_year - 1, fy_start)
-    if m := re.fullmatch(r"(\d{4}-\d{2}-\d{2})(?:\.\.|:|-to-)(\d{4}-\d{2}-\d{2})", s):
-        return custom_period(date.fromisoformat(m[1]), date.fromisoformat(m[2]))
+    if m := re.fullmatch(r"(fy.+?)-?q([1-4])|q([1-4])-?(?:of-)?(fy.+)", s):  # a quarter of a financial year
+        fy, q = parse_period(m[1] or m[4], today, fy_start), int(m[2] or m[3])
+        first = fy.start.month + 3 * (q - 1)
+        start = date(fy.start.year + (first - 1) // 12, (first - 1) % 12 + 1, 1)
+        end_y, end_m = (start.year, start.month + 2) if start.month <= 10 else (start.year + 1, start.month - 10)
+        end = date(end_y, end_m, calendar.monthrange(end_y, end_m)[1])
+        return Period(start, end, "quarter" if start.month % 3 == 1 else "custom", f"Q{q} {fy.label}", f"Q{q} {fy.label}")
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        return day_period(date.fromisoformat(s))
+    if m := re.fullmatch(r"(?:last|past)-(\d{1,3})-(day|week)s?", s):
+        days = int(m[1]) * (7 if m[2] == "week" else 1)
+        return custom_period(today - timedelta(days=max(days, 1) - 1), today)
+    if m := re.fullmatch(r"(.+?)-?(?:\.\.|/|:|-to-)-?(.+)", s):  # from the start of one to the end of the other
+        start, end = parse_period(m[1], today, fy_start).start, parse_period(m[2], today, fy_start).end
+        if start <= end:
+            return custom_period(start, end)
     raise ValueError(
-        f"Unknown period '{spec}'. Try 2026-10, oct-2026, 2026-Q3, 2026, FY2025-26, last-month, ytd, "
+        f"Unknown period '{spec}'. Try 2026-10, oct-2026, 2026-Q3, 2026, FY2025-26, FY2025-26-Q1, last-month, ytd, "
         "fytd, last-12-months or 2026-01-01..2026-03-31."
     )
 
@@ -235,20 +258,21 @@ class Comparison:
     ly_label: str
 
 
-def _window(p: Period, offset_start: int, offset_end: int) -> tuple[date, date]:
-    s = p.start + timedelta(days=offset_start)
-    e = min(p.start + timedelta(days=offset_end), p.end)
+def matching_window(p: Period, start: date, end: date, earlier: Period) -> tuple[date, date]:
+    """The part of an earlier period to compare with start..end of p: the same days if p is still running, and
+    everything up to its end if p is finished (all 31 days of August for a full September)."""
+    s = earlier.start + timedelta(days=(start - p.start).days)
+    e = earlier.end if end == p.end else min(earlier.start + timedelta(days=(end - p.start).days), earlier.end)
     return s, e
 
 
 def compare(edf: pd.DataFrame, period: Period, data_start: date, data_end: date) -> Comparison:
     start, end = max(period.start, data_start), min(period.end, data_end)
     partial = (start, end) != (period.start, period.end)
-    off_s, off_e = (start - period.start).days, (end - period.start).days
     cur = summarize(edf, start, end)
 
     def maybe(p: Period) -> tuple[Summary | None, str]:
-        s, e = _window(p, off_s, off_e)
+        s, e = matching_window(period, start, end, p)
         if s > e or s < data_start or e > data_end:
             return None, p.short
         if not partial:
@@ -481,13 +505,12 @@ def insights(cmp: Comparison, edf: pd.DataFrame, rec: pd.DataFrame, budgets: pd.
             out.append(f"Biggest category: {top} at {fmt_inr(amt)} ({amt / cur.spend * 100:.0f}% of spending).")
 
     # spikes vs the average of the previous three like-for-like windows
-    off_s, off_e = (cmp.start - cmp.period.start).days, (cmp.end - cmp.period.start).days
     data_start = date.fromisoformat(edf["date"].min())
     history = []
     p = cmp.period
     for _ in range(3):
         p = p.prev()
-        ws, we = _window(p, off_s, off_e)
+        ws, we = matching_window(cmp.period, cmp.start, cmp.end, p)
         if ws < data_start:
             break
         history.append(summarize(edf, ws, we).by_category)

@@ -11,12 +11,26 @@ All notable changes to this project are documented here. The format follows
 - `fin report --basic` makes a plainer PDF on a computer without a browser.
 - `fin doctor` shows which browser prints the PDFs, and `FINTRACK_BROWSER` accepts a command name.
 - `evals/`: a reproducible eval of `fin ask` with an independent answer key and a text-to-SQL baseline.
+- `fin ask` answers two figures at once ("my income and my spending"), compares any two periods ("Q3 with Q2") and
+  lists several categories or payees separately, with their total.
+- `fin ask` finds single payments ("my 3 largest payments in October", "when did I last pay rent") and takes an amount
+  limit ("Swiggy orders over 500").
+- New ways to write a period: `FY2025-26-Q1`, `last-week`, `last-30-days`, `2026-10-03` and `2026-01..2026-03`.
 
 ### Changed
 - When no Edge, Chrome or Chromium is found, `fin report` and the app now say what to install.
   Before, they silently switched to the plainer layout.
+- `fin ask` uses the free-form query, with the SQL shown, for questions its form has no field for, such as weekends,
+  dates, exclusions and percentages. Before, it ignored that part of the question.
 - The project moved to [md-aafaque/fintrack](https://github.com/md-aafaque/fintrack); links, package metadata and
   the license holder now say so.
+
+### Fixed
+- A finished month, quarter or year is now compared with the whole one before it, in the app, reports and `fin ask`.
+  The last days of a longer period were left out: September was compared with 30 of August's 31 days.
+- `fin ask`: "top 3 months" listed the first three months instead of the highest.
+- `fin ask`: a period it couldn't read silently became all your data.
+- `fin ask`: "and in September?" after a question about groceries no longer forgets the groceries.
 
 ## [0.1.0] - 2026-11-19
 

@@ -4,6 +4,8 @@
     python evals/ask_eval.py --set tuning    the set to use while changing fin ask; nothing is saved
     python evals/ask_eval.py --show          print the tables from the saved results; needs no model
 
+evals/results/ also keeps the run on fin ask as released in 0.1.0, before this eval led to any changes.
+
 It needs Ollama and the model, and uses only the synthetic ledger that ``fin demo`` makes, in a temporary folder.
 What is measured and how answers are scored: evals/README.md. Questions and answer key: ask_questions.py.
 """
@@ -31,7 +33,7 @@ from rich.console import Console
 
 from fintrack import __version__
 from fintrack import analytics as an
-from fintrack.ask import _INTENT_EXAMPLES, Asker
+from fintrack.ask import Asker
 from fintrack.categorize import load_categories
 from fintrack.cli import cmd_init
 from fintrack.config import load_config
@@ -44,43 +46,10 @@ from fintrack.llm import LLMError, LLMUnavailable, Ollama
 RESULTS = Path(__file__).parent / "results"
 MODES = {"form": "Fills in a form (fintrack)", "sql": "Writes SQL itself (baseline)"}
 VERDICTS = {"correct": "Completely right", "partial": "Partly right", "wrong": "Wrong", "no answer": "No answer"}
-GROUPS = {"questions the form has fields for": TYPES[:6], "two-part and free-form questions": TYPES[6:]}
+GROUPS = {"totals, categories, payees, comparisons, top N, periods": TYPES[:6], "two-part and free-form": TYPES[6:]}
 
 
-# --------------------------------------------------------------------------- the two modes
-
-# The eight worked examples in the form's prompt, answered in SQL, so both prompts teach with the same questions.
-# Dates are spelled out for TODAY. tests/test_ask_eval.py checks these against the form's own answers.
-SQL_EXAMPLES = [
-    "SELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE category = 'Groceries' AND month = '2025-08'",
-    "SELECT category, ROUND(SUM(spend)) AS total_spent FROM txns WHERE year = 2025 GROUP BY category "
-    "HAVING total_spent <> 0 ORDER BY total_spent DESC",
-    "SELECT category, ROUND(SUM(CASE WHEN year = 2026 THEN spend ELSE 0 END)) AS this_year, "
-    "ROUND(SUM(CASE WHEN year = 2025 THEN spend ELSE 0 END)) AS last_year FROM txns GROUP BY category "
-    "ORDER BY this_year DESC",
-    "SELECT counterparty, ROUND(SUM(debit)) AS total_paid FROM txns WHERE (counterparty LIKE '%NETFLIX%' "
-    "OR counterparty LIKE '%SPOTIFY%') AND year = 2025 GROUP BY counterparty ORDER BY total_paid DESC",
-    "SELECT month, ROUND(100.0 * (SUM(income) - SUM(spend)) / SUM(income), 1) AS savings_rate FROM txns "
-    "WHERE year = 2026 GROUP BY month ORDER BY month",
-    "SELECT counterparty, ROUND(SUM(spend)) AS total_spent FROM txns WHERE quarter = '2026-Q3' "
-    "GROUP BY counterparty ORDER BY total_spent DESC LIMIT 10",
-    "SELECT ROUND(SUM(income)) AS total_salary FROM txns WHERE category = 'Salary'",
-    "SELECT month, ROUND(SUM(spend)) AS total_spent FROM txns WHERE category = 'Transport' "
-    "AND month IN ('2026-10', '2026-11') GROUP BY month ORDER BY month",
-]
-
-
-class WritesSql(Asker):
-    """The baseline: fintrack's own SQL prompt, plus the same worked examples as the form."""
-
-    def _sql_messages(self, question: str) -> list[dict]:
-        system, user = super()._sql_messages(question)
-        examples = []
-        for (q, _), sql in zip(_INTENT_EXAMPLES, SQL_EXAMPLES, strict=True):
-            examples += [{"role": "user", "content": self._fill(q)},
-                         {"role": "assistant", "content": f"```sql\n{sql}\n```"}]
-        return [system, *examples, user]
-
+# --------------------------------------------------------------------------- setting up
 
 class MeteredOllama(Ollama):
     """Keeps what each call to the model used."""
@@ -195,8 +164,8 @@ def score(q: Question, table: pd.DataFrame | None, sentence: str = "") -> str:
 
 def run_mode(mode: str, questions: list[Question], client: MeteredOllama, edf, cats, fy_start: int,
              quiet: bool = False) -> list[dict]:
-    asker = (Asker if mode == "form" else WritesSql)(client, edf, cats, TODAY, fy_start)
-    ask = asker.ask if mode == "form" else asker.ask_sql
+    asker = Asker(client, edf, cats, TODAY, fy_start)
+    ask = asker.ask if mode == "form" else asker.ask_sql  # the baseline is fin ask's own fallback, used for everything
     ask("What did I spend on insurance in 2025?", phrase=False)  # not scored: loads the model and its prompt
     out = []
     for q in questions:
@@ -250,6 +219,13 @@ def _run(*cmd: str) -> str:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return ""
+
+
+def commit() -> str:
+    """The commit being measured, with a + if the code has changed since."""
+    repo = str(Path(__file__).parents[1])
+    name = _run("git", "-C", repo, "rev-parse", "--short", "HEAD")
+    return name + ("+" if name and _run("git", "-C", repo, "status", "--porcelain", "src", "evals/*.py") else "")
 
 
 def machine() -> dict:
@@ -306,17 +282,41 @@ def headline(results: dict) -> str:
     return "\n".join(lines)
 
 
+def head_to_head(results: dict) -> str:
+    form, sql = ([a["verdict"] == "correct" for a in results["answers"][m]] for m in MODES)
+    only_form, only_sql = (sum(x and not y for x, y in pairs) for pairs in (zip(form, sql), zip(sql, form)))
+    n = only_form + only_sql
+    p = min(1.0, 2 * sum(math.comb(n, i) for i in range(min(only_form, only_sql) + 1)) / 2**n)
+    return (f"Only the form is right on {only_form} questions, and only the baseline on {only_sql}. If the two were equally "
+            f"good, a split at least this uneven would have a probability of {p:.2f} (exact McNemar test).")
+
+
 def details(results: dict) -> str:
     s, r = results["summary"], results["run"]
+    model_sql = {m: sum(a["answered_with"] != "structured" for a in results["answers"][m]) for m in s}
     lines = [headline(results),
+             "| Questions sent to model-written SQL | " + " | ".join(str(n) for n in model_sql.values()) + " |",
              "| Model calls per question | " + " | ".join(f"{x['calls_per_question']:.2f}" for x in s.values()) + " |",
              "| Prompt tokens per call | " + " | ".join(f"{x['prompt_tokens_per_call']:,}" for x in s.values()) + " |",
              "", f"| Completely right, by type | {' | '.join(MODES[m] for m in s)} |", "|---|" + "---|" * len(s)]
     lines += [f"| {t} | " + " | ".join(x["correct_by_type"].get(t, "-") for x in s.values()) + " |" for t in TYPES]
+    if len(s) == len(MODES):
+        lines += ["", head_to_head(results)]
     m, h = r["model"], r["machine"]
     lines += ["", f"Run on {r['date']} with `{m['model']}` ({m['parameters']}, {m['quantization']}, digest "
                   f"`{m['digest'][:12]}`) on Ollama {m['ollama']}, {m['on_gpu_pct']}% on the GPU. {h['processor']}, "
-                  f"{h['ram_gb']} GB RAM, {h['graphics'] or 'graphics card unknown'}, {h['system']}. fintrack {r['fintrack']}."]
+                  f"{h['ram_gb']} GB RAM, {h['graphics'] or 'graphics card unknown'}, {h['system']}. fintrack {r['fintrack']}"
+                  + (f" at commit `{r['commit']}`." if r.get("commit") else ".")]
+    return "\n".join(lines)
+
+
+def before_and_after(old: dict, new: dict) -> str:
+    """Both modes, as released in 0.1.0 and now, on the same held-out questions."""
+    lines = ["| Completely right | fintrack 0.1.0 | Now |", "|---|---|---|"]
+    for mode, name in MODES.items():
+        a, b = old["summary"][mode], new["summary"][mode]
+        lines.append(f"| {name} | {_share(a['correct'], a['questions'])} | **{_share(b['correct'], b['questions'])}** |")
+        lines += [f"| - {t} | {a['correct_by_type'][t]} | {b['correct_by_type'][t]} |" for t in TYPES]
     return "\n".join(lines)
 
 
@@ -343,7 +343,9 @@ def main(argv: list[str] | None = None) -> int:
         cfg.llm.model = args.model or cfg.llm.model
         out = args.out or results_path(cfg.llm.model)
         if args.show:
-            print(details(json.loads(out.read_text(encoding="utf-8"))))
+            saved, first = (json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+                            for p in (out, out.with_name(f"{out.stem}-v0.1.0.json")))
+            print(details(saved) + (f"\n\n{before_and_after(first, saved)}" if first else ""))
             return 0
         wanted = [w.strip().casefold() for w in (args.only or "").split(",") if w.strip()]
         questions = [q for q in SETS[args.set]
@@ -359,7 +361,8 @@ def main(argv: list[str] | None = None) -> int:
         for mode in args.mode or MODES:
             print(f"{MODES[mode]}: {len(questions)} {args.set} questions, {client.model}", flush=True)
             answers[mode] = run_mode(mode, questions, client, edf, cats, cfg.report.fy_start_month, args.quiet)
-        results = {"run": {"date": date.today().isoformat(), "fintrack": __version__, "questions": args.set,
+        results = {"run": {"date": date.today().isoformat(), "fintrack": __version__, "commit": commit(),
+                           "questions": args.set,
                            "data": f"fintrack.demo.generate(), {len(edf)} synthetic transactions",
                            "today_in_the_questions": TODAY.isoformat(),
                            "model": model_details(client), "machine": machine()},
