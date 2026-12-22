@@ -114,3 +114,11 @@ def unchecked(imports: pd.DataFrame) -> list[str]:
         if any(not any(a <= start and end <= b for a, b in checked) for start, end in days.get("no", [])):
             out.append(acct)
     return out
+
+
+def what_was_checked(df: pd.DataFrame) -> str:
+    """What "verified" means for your accounts and cards."""
+    cards = {is_card(a) for a in df["account"].unique()}
+    return " and ".join(text for card, text in [
+        (False, "every transaction reconciles with the running balance printed by the bank"),
+        (True, "every card statement adds up to its own totals")] if card in cards)

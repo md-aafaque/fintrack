@@ -7,18 +7,24 @@ from datetime import date
 import cards
 import hdfc
 import pandas as pd
+import pdfplumber
 import pytest
 from cards import MONTH, TRUTH, CardTxn, Month, write
+from conftest import make_project
 
 from fintrack import analytics as an
+from fintrack import dashboard, explore
 from fintrack.categorize import OVERRIDE_COLUMNS, Categorizer, default_rules_frame, load_categories
+from fintrack.cli import main
 from fintrack.importer import run_import
 from fintrack.ledger import load_imports, load_ledger, statement_frame
 from fintrack.narration import parse_card_narration
 from fintrack.parsing import RawTxn, parse_statement
 from fintrack.parsing.cards import Cell, check, read_amount, read_labels
-from fintrack.reconcile import missing_statements, unchecked
-from fintrack.util import is_card, write_csv_atomic
+from fintrack.reconcile import missing_statements, unchecked, what_was_checked
+from fintrack.report import generate as generate_report
+from fintrack.server import App
+from fintrack.util import account_label, is_card, write_csv_atomic
 
 WITH_TOTALS = [name for name in cards.WRITERS if name != "icici.csv"]
 # the month after: a purchase at the same pump, on the same day and for the same price as the last one in MONTH
@@ -319,3 +325,77 @@ def test_your_correction_of_a_bill_stays(project, tmp_path):
     write_csv_atomic(pd.DataFrame([[bill["txn_id"], "Credit Card Bill", ""]], columns=OVERRIDE_COLUMNS), project.overrides_csv)
     led = Categorizer.from_config(project)[0].apply(led)
     assert led.set_index("txn_id").loc[bill["txn_id"], "category"] == "Credit Card Bill"
+
+
+# --------------------------------------------------------------------------- the app, the reports, the command line
+
+@pytest.fixture(scope="module")
+def cfg(tmp_path_factory):
+    """An account until the end of September and a card until 12 October."""
+    root = tmp_path_factory.mktemp("card")
+    cfg = make_project(root / "project")
+    hdfc.write_xls(root / "account.xls", [t for t in hdfc.transactions() if t.date.month == 9], end=date(2026, 9, 30))
+    results, _ = run_import(cfg, [root / "account.xls", write(root / "hdfc.csv")])
+    assert [r.status for r in results] == ["imported", "imported"]
+    return cfg
+
+
+def test_account_names():
+    assert [account_label(a) for a in (CARD_A, "SBI-CARD-MAIN", BANK)] == ["HDFC card ••1111", "SBI-CARD-MAIN", "Kotak ••4321"]
+
+
+def test_the_default_month_is_the_last_one_of_the_bank(cfg):
+    """October has only purchases on the card so far, and no balance."""
+    assert App(cfg).meta({})["default_period"] == "2026-09"
+    ahead = explore.upcoming(enriched(cfg))
+    assert ahead["as_of"] == "2026-09-30"
+    assert ahead["balance_now"] == enriched(cfg).query("account == 'HDFC-4242'")["balance"].iloc[-1]
+
+
+def test_a_card_alone(project, tmp_path):
+    run_import(project, [write(tmp_path / "hdfc.csv")])
+    edf = enriched(project)
+    assert App(project).meta({})["default_period"] == "2026-10"
+    assert explore.upcoming(edf)["balance_now"] is None
+    assert what_was_checked(edf) == "every card statement adds up to its own totals"
+    data = dashboard.overview(project, edf, load_categories(project)[0], an.month_period(2026, 10), load_imports(project), date(2026, 11, 1))
+    assert data["balance"] == [] and data["kpis"].get("closing_balance") is None
+
+
+def test_health_in_the_app_and_in_the_report(cfg, tmp_path):
+    edf, cats, imports = enriched(cfg), load_categories(cfg)[0], load_imports(cfg)
+    args = an.month_period(2026, 9), imports, date(2026, 11, 1)
+    health = dashboard.overview(cfg, edf, cats, *args)["health"]
+    assert health["verified"].endswith("printed by the bank and every card statement adds up to its own totals")
+    assert (health["unchecked"], health["missing"], health["gaps"]) == ([], [], [])
+    with pdfplumber.open(generate_report(cfg, edf, cats, *args, out_dir=tmp_path)) as pdf:
+        text = " ".join(" ".join(page.extract_text() for page in pdf.pages).split())
+    assert "HDFC card ••1111: statements cover 13 Sep 2026 – 12 Oct 2026" in text
+    assert "every card statement adds up to its own totals, so nothing is missing" in text
+
+
+def test_health_with_a_file_that_has_nothing_to_check(project, tmp_path):
+    run_import(project, [write(tmp_path / "icici.csv")])
+    health = dashboard.overview(project, enriched(project), load_categories(project)[0], an.month_period(2026, 10),
+                                load_imports(project), date(2026, 11, 1))["health"]
+    assert (health["verified"], health["unchecked"]) == ("", ["ICICI card ••1111"])
+
+
+def test_command_line(tmp_path, capsys):
+    root = str(tmp_path / "cli")
+    good, bad = write(tmp_path / "hdfc.csv"), write(tmp_path / "bad.csv", rows=_changed(CASHBACK=None), layout="hdfc.csv")
+    assert main(["--project", root, "init"]) == 0
+    assert main(["--project", root, "import", str(bad), "--no-llm"]) == 1
+    out = " ".join(capsys.readouterr().out.split())
+    assert "doesn't add up" in out and "With ₹9,751.37 due before, its payments and purchases lead to ₹14,428.89, but it says ₹14,379.00" in out
+    assert main(["--project", root, "import", str(good), "--no-llm"]) == 0
+    assert main(["--project", root, "check"]) == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "totals verified" in out and "HDFC card ••1111" in out
+    assert "All good: no duplicates, no missing periods, and every card statement adds up to its own totals." in out
+
+
+def test_import_in_the_app(project, tmp_path):
+    write(project.inbox_dir / "hdfc.xls")
+    file = App(project).do_import({})["files"][0]
+    assert (file["account"], file["verified"], file["checked_with"], file["added"]) == ("HDFC card ••1111", True, "totals", 13)

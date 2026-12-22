@@ -247,7 +247,7 @@ def _step(d: date, cadence: str, day_of_month: int) -> date:
 
 def upcoming(edf: pd.DataFrame, days: int = 31) -> dict:
     """Expected recurring money in/out after your latest statement, and a projected balance."""
-    as_of = date.fromisoformat(edf["date"].max())
+    as_of = an.last_day(edf)
     horizon = as_of + timedelta(days=days)
     rec = _recurring_both(edf, as_of)
     items = []
@@ -265,7 +265,8 @@ def upcoming(edf: pd.DataFrame, days: int = 31) -> dict:
 
     # day-to-day spending that isn't one of the recurring payments, averaged over the last 90 days
     recurring_keys = set(rec.loc[rec["direction"] == "out", "key"]) if not rec.empty else set()
-    recent = edf[(edf["date"] > (as_of - timedelta(days=90)).isoformat()) & (edf["kind"] == "expense")]
+    recent = an.rows_between(edf, as_of - timedelta(days=89), as_of)
+    recent = recent[recent["kind"] == "expense"]
     casual = recent[~recent["counterparty_key"].isin(recurring_keys)]["spend"].clip(lower=0).sum()
     per_day = float(casual) / 90.0
 

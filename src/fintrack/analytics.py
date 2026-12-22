@@ -19,7 +19,7 @@ import pandas as pd
 
 from .categorize import PEOPLE, SELF_TRANSFER, UNCATEGORIZED, Category
 from .narration import display_name
-from .util import fmt_date, fmt_inr, fy_label, read_csv_str
+from .util import fmt_date, fmt_inr, fy_label, is_card, read_csv_str
 
 # --------------------------------------------------------------------------- periods
 
@@ -298,6 +298,12 @@ def change(cur: float, prev: float | None) -> float | None:
 
 
 # --------------------------------------------------------------------------- series
+
+def last_day(edf: pd.DataFrame) -> date:
+    """Where your data ends. A credit card's month runs into the next one, so the bank accounts decide, if there are any."""
+    bank = edf[~edf["account"].map(is_card)]
+    return date.fromisoformat((edf if bank.empty else bank)["date"].max())
+
 
 def monthly(edf: pd.DataFrame, end: date, months: int = 12, data_start: date | None = None) -> pd.DataFrame:
     end_m = date(end.year, end.month, 1)

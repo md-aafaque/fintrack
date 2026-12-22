@@ -15,7 +15,7 @@ from . import analytics as an
 from .categorize import UNCATEGORIZED, Category
 from .config import Config
 from .narration import display_name
-from .reconcile import balance_gaps, coverage, missing_statements, unchecked
+from .reconcile import balance_gaps, coverage, missing_statements, unchecked, what_was_checked
 from .util import account_label
 
 
@@ -174,7 +174,7 @@ def overview(cfg: Config, edf: pd.DataFrame, cats: dict[str, Category], period: 
         "health": {"coverage": [{"account": account_label(a), "spans": [[s.isoformat(), e.isoformat()] for s, e in ivs]}
                                 for a, ivs in cov.items()],
                    "missing": missing, "gaps": gaps, "sources": sources, "unchecked": [account_label(a) for a in loose],
-                   "verified": "every transaction reconciles with the running balance printed by the bank" if not gaps and not loose else "",
+                   "verified": what_was_checked(edf) if not gaps and not loose else "",
                    "uncategorized": {"count": int(len(unc)), "amount": _f(unc["debit"].sum())}},
         "generated": today.isoformat(),
     }

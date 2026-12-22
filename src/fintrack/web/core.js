@@ -340,7 +340,7 @@
         <button class="btn" id="pn-same">Same amount</button><button class="btn" id="pn-rule">Make a rule…</button></div>
       <dl class="facts">
         <dt>Bank description</dt><dd class="mono">${esc(t.narration)}</dd>
-        <dt>Balance after</dt><dd>${t.balance === null ? "–" : inr(t.balance)}</dd>
+        ${t.balance === null ? "" : `<dt>Balance after</dt><dd>${inr(t.balance)}</dd>`}
         <dt>Channel</dt><dd>${esc(t.channel)}</dd>
         ${t.ref_no ? `<dt>Reference</dt><dd class="mono">${esc(t.ref_no)}</dd>` : ""}
         <dt>Account</dt><dd>${esc((App.accounts().find(a => a.key === t.account) || { name: t.account }).name)}</dd>
