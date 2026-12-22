@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fintrack"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local-first personal finance tracker for Indian bank statements (Kotak first)."
 readme = "README.md"
 license = "MIT"

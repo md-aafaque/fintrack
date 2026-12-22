@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
 ### Added
 - Linux and macOS: `setup.sh` and a `./fin` launcher, with CI on Ubuntu and macOS as well as Windows.
 - `fin report --basic` makes a plainer PDF on a computer without a browser.
@@ -32,6 +34,8 @@ All notable changes to this project are documented here. The format follows
 - `fin ask`: "top 3 months" listed the first three months instead of the highest.
 - `fin ask`: a period it couldn't read silently became all your data.
 - `fin ask`: "and in September?" after a question about groceries no longer forgets the groceries.
+- The app no longer underlines payee names in search boxes as spelling mistakes, and lines up names in Ask's
+  tables on the left.
 
 ## [0.1.0] - 2026-11-19
 
@@ -49,4 +53,6 @@ First public release.
   payees and people balances, categories and rules, budgets, alerts, upcoming payments, undo.
 - `fin demo`: a sample project built from synthetic statements.
 
+[Unreleased]: https://github.com/md-aafaque/fintrack/compare/v0.2.0...main
+[0.2.0]: https://github.com/md-aafaque/fintrack/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/md-aafaque/fintrack/releases/tag/v0.1.0
