@@ -63,7 +63,7 @@ def test_cli_end_to_end(tmp_path, demo_files, capsys):
                 ["status"], ["sql", "SELECT category, COUNT(*) AS n FROM txns GROUP BY category"],
                 ["report", "--period", "2026-10", *([] if find_browser() else ["--basic"])]):
         assert main(["--project", root, *cmd]) == 0, cmd
-    out = capsys.readouterr().out
+    out = " ".join(capsys.readouterr().out.split())  # a long temp path makes rich wrap inside the file name
     assert "All good" in out and "Money report 2026-10.pdf" in out
 
     assert main(["--project", root, "label", "SHREE BALAJI", "shopping"]) == 0
