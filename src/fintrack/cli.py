@@ -49,7 +49,7 @@ from .llm import LLMError, LLMUnavailable, Ollama, find_ollama, install_hint, ol
 from .narration import name_key
 from .parsing import StatementError
 from .printing import PrintError
-from .reconcile import balance_gaps, coverage, holes
+from .reconcile import balance_gaps, coverage, missing_statements, unchecked
 from .util import FileLockedError, account_label, fmt_date, fmt_inr, write_csv_atomic
 
 
@@ -153,10 +153,8 @@ def _llm_label(cfg: Config, con: Console, ledger: pd.DataFrame, retry: bool = Fa
 
 
 def _gap_lines(edf: pd.DataFrame, cfg: Config) -> list[str]:
-    lines = []
-    for acct, ivs in coverage(edf, load_imports(cfg)).items():
-        for a, b in holes(ivs):
-            lines.append(f"[red]Missing statement[/] for {account_label(acct)}: {fmt_date(a)} to {fmt_date(b)}")
+    lines = [f"[red]Missing statement[/] for {account_label(acct)}: {fmt_date(a)} to {fmt_date(b)}"
+             for acct, a, b in missing_statements(edf, load_imports(cfg))]
     for g in balance_gaps(edf):
         where = f"on {fmt_date(g.at_date)}" if g.same_day else f"between {fmt_date(g.after_date)} and {fmt_date(g.at_date)}"
         lines.append(f"[red]Balance does not continue[/] {where} for {account_label(g.account)} "
@@ -576,18 +574,22 @@ def cmd_check(cfg: Config, args, con: Console) -> int:
     if dup:
         problems += 1
         con.print(f"[red]{dup} duplicate transaction id(s) in the ledger.[/]")
-    cov = coverage(edf, load_imports(cfg))
-    for acct, ivs in cov.items():
+    imports = load_imports(cfg)
+    for acct, ivs in coverage(edf, imports).items():
         spans = ", ".join(f"{fmt_date(a)} - {fmt_date(b)}" for a, b in ivs)
         con.print(f"{account_label(acct)}: statements cover {spans}")
     lines = _gap_lines(edf, cfg)
     for line in lines:
         con.print(line)
     problems += len(lines)
+    loose = unchecked(imports)
+    for acct in loose:
+        con.print(f"[yellow]Not checked[/]: a statement of {account_label(acct)} has nothing to check its amounts against.")
     unc = edf[edf["category"] == UNCATEGORIZED]
     con.print(f"{len(ledger):,} transactions; {len(unc)} uncategorised ({_money(unc['debit'].sum())} out).")
     if not problems:
-        con.print("[green]All good:[/] no duplicates, no missing periods, and every balance reconciles.")
+        con.print("[green]All good:[/] no duplicates, no missing periods" + (
+            ", and every balance reconciles." if not loose else "."))
     return 1 if problems else 0
 
 
