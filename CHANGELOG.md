@@ -33,7 +33,7 @@ All notable changes to this project are documented here. The format follows
   when the AI finished. A payee that you labelled in the meantime lost its label. Now the app, commands and the AI can
   change the data at the same time.
 - `fin check` said "All good" after that had happened. Now it shows the days as a missing statement, like the app does,
-  and importing the file again brings the transactions back.
+  and importing the file again (from `statements\`, for example) brings the transactions back.
 - Undo in the app also removed the labels that the AI had added since then.
 - The commands left out words in square brackets, such as the `[oct]` of `statement [oct].pdf`, and turned a `:tea:` in
   a narration into a picture.

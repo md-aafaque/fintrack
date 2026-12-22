@@ -189,6 +189,8 @@ def _add(cfg: Config, files: list[tuple[Path, str, ParsedStatement | None]], res
     log = pd.DataFrame(new_log, columns=IMPORT_COLUMNS)
     save_imports(cfg, log if imports.empty else pd.concat([imports, log], ignore_index=True))
     for src, dest in moves:
+        if dest == src.resolve():
+            continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         if from_inbox:
             shutil.move(str(src), str(dest))

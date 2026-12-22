@@ -1,10 +1,13 @@
+import shutil
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from fintrack.cli import main
+from fintrack.config import load_config
 from fintrack.demo import generate
-from fintrack.importer import run_import
+from fintrack.importer import inbox_files, run_import
 from fintrack.ledger import load_imports, load_ledger, save_ledger
 from fintrack.reconcile import balance_gaps, missing_statements
 
@@ -78,11 +81,28 @@ def test_transactions_that_are_gone_can_be_imported_again(project_copy, demo_fil
     check = ["--project", str(cfg.root), "check"]
     assert main(check) == 1
     assert "Missing statement for Kotak ••4321: 1 Jul 2025 to 30 Sep 2025" in capsys.readouterr().out
-    file = demo_files["2025 Jul-Sep.xlsx"]
+    originals = sorted(cfg.archive_dir.rglob("*.*"))
+    file = next(f for f in originals if "2025 Jul-Sep" in f.name)
     assert [(r.status, r.added) for r in run_import(cfg, [file])[0]] == [("imported", 175)]
     assert as_multiset(load_ledger(cfg)) == as_multiset(before)
     assert main(check) == 0
-    assert run_import(cfg, [file])[0][0].status == "skipped"
+    assert run_import(cfg, [demo_files["2025 Jul-Sep.xlsx"]])[0][0].status == "skipped"
+    assert sorted(cfg.archive_dir.rglob("*.*")) == originals
+
+
+@pytest.mark.parametrize("by_name", [False, True])
+def test_an_inbox_inside_the_statements_folder(project, demo_files, by_name):
+    """An original must never be taken for the copy of itself and deleted."""
+    config = project.root / "config.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace('inbox_dir   = "inbox"', 'inbox_dir = "statements/inbox"'), encoding="utf-8")
+    cfg = load_config(project.root)
+    cfg.inbox_dir.mkdir()
+    file = Path(shutil.copy(demo_files["2025 Jul-Sep.xlsx"], cfg.inbox_dir))
+    for _ in range(2):
+        run_import(cfg, [file] if by_name else inbox_files(cfg), from_inbox=not by_name)
+    run_import(cfg, inbox_files(cfg), from_inbox=True)
+    assert [f.parent.name for f in cfg.archive_dir.rglob("*.xlsx")] == ["2025"]
+    assert len(load_ledger(cfg)) == 175
 
 
 def _csv(path, rows, opening):
