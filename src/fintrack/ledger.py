@@ -4,6 +4,8 @@ Transaction id = hash(account, date, signed amount, balance-after, occurrence#).
 The running balance makes ids unique even when you pay the same tea stall ₹20 twice
 in a day, and the same transaction always gets the same id no matter which statement
 (PDF, CSV, monthly, quarterly, overlapping) it came from - so re-importing is harmless.
+
+A credit card's statement has no balance, so there the ledger decides which rows it already has: see card_ids().
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import re
 import shutil
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -19,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from .config import Config
-from .narration import parse_narration
+from .narration import parse_card_narration, parse_narration
 from .parsing import ParsedStatement, RawTxn
 from .util import read_csv_str, write_csv_atomic
 
@@ -102,19 +105,50 @@ def _base_key(account: str, t: RawTxn) -> str:
     return f"{key}|{re.sub(r'[^A-Z0-9]', '', t.narration.upper())[:40]}"
 
 
-def statement_frame(stmt: ParsedStatement, account: str, source_file: str, imported_at: str) -> pd.DataFrame:
-    occurrences: dict[str, int] = {}
-    day_counter: dict = {}
-    rows = []
+def _txn_id(base: str, n: int) -> str:
+    return hashlib.sha1(f"{base}|{n}".encode()).hexdigest()[:16]
+
+
+def bank_ids(stmt: ParsedStatement, account: str) -> list[str]:
+    occurrences: Counter[str] = Counter()
+    ids = []
     for t in stmt.txns:
         base = _base_key(account, t)
-        n = occurrences.get(base, 0)
-        occurrences[base] = n + 1
+        ids.append(_txn_id(base, occurrences[base]))
+        occurrences[base] += 1
+    return ids
+
+
+def card_ids(stmt: ParsedStatement, account: str, ledger: pd.DataFrame, complete: dict[str, str]) -> list[str]:
+    """A row with the same date and amount as one in the ledger is the same purchase, however the file words it, so a
+    month can come as a CSV and again as a PDF. The exception are two complete statements of different months: each
+    purchase is in only one of them, so the second one is another purchase.
+
+    complete: the last day of each complete statement (with totals that agree), by the ledger's source_file."""
+    have: dict[tuple[str, int], list[tuple[str, str]]] = {}
+    for r in ledger[ledger["account"] == account].itertuples(index=False):
+        have.setdefault((r.date, round((r.credit - r.debit) * 100)), []).append((r.txn_id, r.source_file))
+    end = stmt.period_end.isoformat()
+    ids: list[str] = []
+    for t in stmt.txns:
+        rows = have.setdefault((t.date.isoformat(), t.amount), [])
+        same = next((i for i, source in rows if i not in ids and not (stmt.verified and complete.get(source, end) != end)), None)
+        if same is None:
+            same = _txn_id(f"{account}|{t.date.isoformat()}|{t.amount}", len(rows))
+            rows.append((same, ""))
+        ids.append(same)
+    return ids
+
+
+def statement_frame(stmt: ParsedStatement, account: str, source_file: str, imported_at: str, ids: list[str]) -> pd.DataFrame:
+    day_counter: dict = {}
+    rows = []
+    for t, txn_id in zip(stmt.txns, ids):
         seq = day_counter.get(t.date, 0)
         day_counter[t.date] = seq + 1
-        p = parse_narration(t.narration)
+        p = parse_card_narration(t.narration, t.amount) if stmt.card else parse_narration(t.narration)
         rows.append({
-            "txn_id": hashlib.sha1(f"{base}|{n}".encode()).hexdigest()[:16],
+            "txn_id": txn_id,
             "account": account,
             "date": t.date.isoformat(),
             "day_seq": seq,

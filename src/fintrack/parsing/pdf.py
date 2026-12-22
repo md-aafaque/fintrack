@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from ..util import parse_amount, parse_date
 from .grid import SUMMARY, classify_header, map_header
@@ -234,10 +234,25 @@ def _attach(rows: list[_Row], height: float) -> None:
             last.below.append(piece)
 
 
-def _words_grid(pdf) -> Grid:
+Reader = Callable[[Any], Any]  # reads the amount in a cell: None if there is none
+
+
+def _bank_amount(cell: Any) -> int | None:
+    return parse_amount(cell)[0]
+
+
+def _page_lines(page) -> list[list[dict]]:
+    return _group_lines(page.extract_words(x_tolerance=1.5, y_tolerance=2.5, keep_blank_chars=False))
+
+
+def phrases(pages) -> list[list[dict]]:
+    """The lines of these pages, as pieces of text with their position (text, x0, x1)."""
+    return [_labels(line) for page in pages for line in _page_lines(page)]
+
+
+def _words_grid(pages, read: Reader) -> Grid:
     """Fallback for tables without ruling lines: place each word in a column by its position."""
-    pages = [_group_lines(page.extract_words(x_tolerance=1.5, y_tolerance=2.5, keep_blank_chars=False))
-             for page in pdf.pages]
+    pages = [_page_lines(page) for page in pages]
     letterhead = _letterhead(pages)
     # the table starts at a line of column titles; the titles may come back on every page
     tables: list[tuple[list[dict] | None, list[tuple[int, bool, list[dict]]]]] = [(None, [])]
@@ -257,11 +272,11 @@ def _words_grid(pdf) -> Grid:
         else:
             groups.append((labels, list(lines)))
     for labels, lines in groups:
-        grid.extend(_table(labels, lines))
+        grid.extend(_table(labels, lines, read))
     return grid
 
 
-def _table(labels: list[dict], lines: list[tuple[int, bool, list[dict]]]) -> Grid:
+def _table(labels: list[dict], lines: list[tuple[int, bool, list[dict]]], read: Reader) -> Grid:
     titles = [lb["text"] for lb in labels]
     mapping = map_header(titles)
     cols = _columns(labels)
@@ -283,7 +298,7 @@ def _table(labels: list[dict], lines: list[tuple[int, bool, list[dict]]]) -> Gri
                 starts.append((w["x0"], len(rows)))
             cells[i] = (cells[i] + " " + w["text"]).strip()
         kind = "other"
-        if parse_date(cells[mapping["date"]]) and any(c["right"] and parse_amount(cell)[0] is not None
+        if parse_date(cells[mapping["date"]]) and any(c["right"] and read(cell) is not None
                                                       for c, cell in zip(cols, cells)):
             kind = "row"
         elif narration is not None and cells[narration] and all(not c for i, c in enumerate(cells) if i not in text_only):
@@ -303,12 +318,12 @@ def _table(labels: list[dict], lines: list[tuple[int, bool, list[dict]]]) -> Gri
     return out + after
 
 
-def candidates(pdf) -> Iterator[tuple[str, Grid]]:
+def candidates(pages, read: Reader = _bank_amount) -> Iterator[tuple[str, Grid]]:
     for name, settings in _TABLE_SETTINGS:
         grid: Grid = []
-        for page in pdf.pages:
+        for page in pages:
             for table in page.extract_tables(settings):
                 grid.extend(table)
         if grid:
             yield name, grid
-    yield "pdf-words", _words_grid(pdf)
+    yield "pdf-words", _words_grid(pages, read)

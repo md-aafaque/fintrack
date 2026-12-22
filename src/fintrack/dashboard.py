@@ -15,7 +15,7 @@ from . import analytics as an
 from .categorize import UNCATEGORIZED, Category
 from .config import Config
 from .narration import display_name
-from .reconcile import balance_gaps, coverage, holes
+from .reconcile import balance_gaps, coverage, missing_statements, unchecked, what_was_checked
 from .util import account_label
 
 
@@ -138,7 +138,8 @@ def overview(cfg: Config, edf: pd.DataFrame, cats: dict[str, Category], period: 
 
     cov = coverage(edf, imports)
     missing = [{"account": account_label(acct), "start": a.isoformat(), "end": b.isoformat()}
-               for acct, ivs in cov.items() for a, b in holes(ivs)]
+               for acct, a, b in missing_statements(edf, imports)]
+    loose = unchecked(imports)
     gaps = [{"account": account_label(g.account), "after": g.after_date, "at": g.at_date, "missing_net": g.missing_net}
             for g in balance_gaps(edf) if not g.same_day]
     out_total = float(cur.rows["debit"].sum())
@@ -172,7 +173,8 @@ def overview(cfg: Config, edf: pd.DataFrame, cats: dict[str, Category], period: 
                     for r in budgets.itertuples(index=False)],
         "health": {"coverage": [{"account": account_label(a), "spans": [[s.isoformat(), e.isoformat()] for s, e in ivs]}
                                 for a, ivs in cov.items()],
-                   "missing": missing, "gaps": gaps, "sources": sources,
+                   "missing": missing, "gaps": gaps, "sources": sources, "unchecked": [account_label(a) for a in loose],
+                   "verified": what_was_checked(edf) if not gaps and not loose else "",
                    "uncategorized": {"count": int(len(unc)), "amount": _f(unc["debit"].sum())}},
         "generated": today.isoformat(),
     }

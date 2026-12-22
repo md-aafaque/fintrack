@@ -162,10 +162,18 @@ def fmt_date(d: date | str | None, with_year: bool = True) -> str:
 _BANK_NAMES = {"KOTAK": "Kotak", "AXIS": "Axis", "YES": "Yes Bank"}  # the other banks go by their initials
 
 
+def is_card(account: str) -> bool:
+    """Is this a credit card, like 'HDFC-CARD-1111'?"""
+    return "-CARD-" in account
+
+
 def account_label(account: str) -> str:
-    """'KOTAK-4321' -> 'Kotak ••4321'."""
+    """'KOTAK-4321' -> 'Kotak ••4321', 'HDFC-CARD-1111' -> 'HDFC card ••1111'."""
     bank, _, last = account.partition("-")
-    return f"{_BANK_NAMES.get(bank, bank)} ••{last}" if last.isdigit() else account
+    name = _BANK_NAMES.get(bank, bank)
+    if is_card(account):
+        name, last = f"{name} card", last.removeprefix("CARD-")
+    return f"{name} ••{last}" if last.isdigit() else account
 
 
 def group_indian(n: int) -> str:

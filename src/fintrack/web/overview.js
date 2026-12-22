@@ -130,7 +130,8 @@
     for (const c of h.coverage) lines.push(`${esc(c.account)}: statements cover ${c.spans.map(s => fdate(s[0]) + " – " + fdate(s[1])).join(", ")}.`);
     for (const m of h.missing) lines.push(`<span class="bad">Missing statement:</span> ${of(m)}${fdate(m.start)} – ${fdate(m.end)}. Import it so totals are complete.`);
     for (const g of h.gaps.slice(0, 3)) lines.push(`<span class="bad">Balance jump:</span> ${of(g)}between ${fdate(g.after)} and ${fdate(g.at)} (${inr(g.missing_net, true)} unaccounted).`);
-    if (!h.gaps.length) lines.push(`<span class="good">Verified:</span> every transaction reconciles with the bank's running balance.`);
+    for (const a of h.unchecked) lines.push(`<span class="bad">Not checked:</span> a statement of ${esc(a)} has nothing to check its amounts against.`);
+    if (h.verified) lines.push(`<span class="good">Verified:</span> ${esc(h.verified)}.`);
     if (h.uncategorized.count) lines.push(`${h.uncategorized.count} transaction(s), ${inr(h.uncategorized.amount)} out, are uncategorised.`);
     html += card("Data health", `<ul class="health">${lines.map(l => `<li>${l}</li>`).join("")}</ul>`, { cls: "health-card" });
 

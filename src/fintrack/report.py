@@ -39,7 +39,7 @@ from .categorize import Category
 from .config import Config
 from .fonts import font_set
 from .narration import display_name
-from .reconcile import balance_gaps, coverage, holes
+from .reconcile import balance_gaps, coverage, missing_statements, unchecked, what_was_checked
 from .util import account_label, fmt_date, fmt_inr
 
 LAYOUTS = {
@@ -436,18 +436,22 @@ def generate(cfg: Config, edf: pd.DataFrame, cats: dict[str, Category], period: 
     for acct, ivs in sorted(cov.items()):
         spans = ", ".join(f"{fmt_date(a)} – {fmt_date(b)}" for a, b in ivs)
         health.append(f"{account_label(acct)}: statements cover {spans}.")
-        for a, b in holes(ivs):
-            health.append(f'<font color="{BAD_HEX}">Missing statement:</font> {of(acct)}{fmt_date(a)} – {fmt_date(b)}. '
-                          "Import it so totals are complete.")
+    for acct, a, b in missing_statements(edf, imports):
+        health.append(f'<font color="{BAD_HEX}">Missing statement:</font> {of(acct)}{fmt_date(a)} – {fmt_date(b)}. '
+                      "Import it so totals are complete.")
     gaps = [g for g in balance_gaps(edf) if not g.same_day]
     if gaps:
         for g in gaps[:3]:
             health.append(f'<font color="{BAD_HEX}">Balance jump:</font> {of(g.account)}between {fmt_date(g.after_date)} and '
                           f"{fmt_date(g.at_date)} ({f.money(g.missing_net, signed=True)} unaccounted) – "
                           "a statement for this stretch is probably missing.")
-    else:
-        health.append(f'<font color="{GOOD_HEX}">Verified:</font> every transaction reconciles with the running '
-                      "balance printed by the bank, so nothing is missing or counted twice.")
+    loose = unchecked(imports)
+    for acct in loose:
+        health.append(f'<font color="{BAD_HEX}">Not checked:</font> a statement of {account_label(acct)} has nothing to '
+                      "check its amounts against.")
+    if not gaps and not loose:
+        health.append(f'<font color="{GOOD_HEX}">Verified:</font> {what_was_checked(edf)}, so nothing is missing or '
+                      "counted twice.")
     src = cur.rows.groupby("category_source")["debit"].sum()
     total_out = float(cur.rows["debit"].sum())
     if total_out > 0:

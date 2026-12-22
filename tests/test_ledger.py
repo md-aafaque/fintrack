@@ -3,7 +3,7 @@ from datetime import date
 from fintrack.demo import generate
 from fintrack.importer import run_import
 from fintrack.ledger import load_imports, load_ledger
-from fintrack.reconcile import balance_gaps, coverage, holes
+from fintrack.reconcile import balance_gaps, missing_statements
 
 
 def as_multiset(df):
@@ -17,7 +17,7 @@ def test_full_import_matches_ground_truth(imported_project):
     assert led["txn_id"].is_unique
     assert as_multiset(led) == sorted((t.date.isoformat(), t.amount / 100, t.balance / 100) for t in truth)
     assert balance_gaps(led) == []
-    assert all(not holes(iv) for iv in coverage(led, load_imports(imported_project)).values())
+    assert missing_statements(led, load_imports(imported_project)) == []
 
 
 def test_reimport_is_a_no_op(project_copy, demo_files):
@@ -43,8 +43,7 @@ def test_missing_statement_is_detected(project, demo_files):
     gaps = [g for g in balance_gaps(led) if not g.same_day]
     assert len(gaps) == 1
     assert gaps[0].after_date <= "2025-09-30" and gaps[0].at_date >= "2026-01-01"
-    cov = coverage(led, load_imports(project))
-    assert holes(cov["KOTAK-4321"]) == [(date(2025, 10, 1), date(2025, 12, 31))]
+    assert missing_statements(led, load_imports(project)) == [("KOTAK-4321", date(2025, 10, 1), date(2025, 12, 31))]
 
 
 def _csv(path, rows, opening):
