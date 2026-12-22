@@ -126,9 +126,8 @@ gives the same answer.
 
 ## Scoring
 
-An answer is what `fin ask` shows: the table and, in form mode, the sentence that code writes from it. (The model can
-also describe a SQL result in words. That step is left out here, which makes the baseline faster and can't change its
-numbers.)
+An answer is what `fin ask` shows: the table and, in form mode, the sentence that code writes from it. (For a SQL
+result, code only repeats the number or counts the rows. That line isn't scored, because the table already is.)
 
 | Score | Meaning |
 |---|---|
