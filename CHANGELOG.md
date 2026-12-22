@@ -18,6 +18,10 @@ All notable changes to this project are documented here. The format follows
 - The project moved to [md-aafaque/fintrack](https://github.com/md-aafaque/fintrack); links, package metadata and
   the license holder now say so.
 
+### Fixed
+- A finished month, quarter or year is now compared with the whole one before it, in the app, reports and `fin ask`.
+  The last days of a longer period were left out: September was compared with 30 of August's 31 days.
+
 ## [0.1.0] - 2026-11-19
 
 First public release.
