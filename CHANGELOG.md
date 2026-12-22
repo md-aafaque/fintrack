@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
+- `fin ask` and the Ask page: after a free-form query, code now writes the line above the table. The model wrote it
+  before, and could contradict a right number ("No matching data was found"). For a single number the Ask page shows no
+  table, so there the answer was lost. This also saves a call to the model.
+- `fin ask --no-summary` showed nothing at all when the result was a single number.
 - `setup.sh` on an Intel Mac installs ready-made libraries. Before, it compiled one, which needs a Rust compiler.
 
 ## [0.2.0] - 2026-12-22

@@ -100,9 +100,32 @@ def display_frame(df: pd.DataFrame) -> pd.DataFrame:
         elif re.fullmatch(r"(?i)year|n|month|day|week", name) or re.search(
                 r"(?i)count|times|payments|num_|_n$|transactions|txns", name):
             continue
+        elif pd.api.types.is_integer_dtype(s) and re.search(r"(?i)days|orders|trips|visits|number|how_many", name):
+            continue  # days_without_spending is a count, although it says "spending"
         elif _MONEY_WORDS.search(name) or pd.api.types.is_float_dtype(s):
             out[col] = [fmt_inr(v) if pd.notna(v) else "-" for v in s]
     return out
+
+
+def in_words(result: pd.DataFrame) -> str:
+    """What a free-form query found, to go with its table. The model used to write this line, and often
+    contradicted the numbers ("No matching data was found", next to the right total)."""
+    table = display_frame(result)
+    if len(table) > 1 or len(table.columns) > 4:
+        return f"{len(table):,} result{'s' if len(table) > 1 else ''}:"
+
+    def label(col) -> str:
+        name = str(col).replace("_", " ").strip()
+        return name if re.fullmatch(r"[A-Za-z][\w %]*", name) else "result"  # not "SUM(debit)"
+
+    def value(v) -> str:
+        try:
+            return fmt_date(date.fromisoformat(v)) if str(v).count("-") == 2 else str(v)
+        except ValueError:
+            return str(v)
+
+    text = "; ".join(f"{label(c)}: {value(v)}" for c, v in zip(table.columns, table.iloc[0]))
+    return f"{text[0].upper()}{text[1:]}."
 
 
 def _empty(df: pd.DataFrame | None) -> bool:
@@ -787,11 +810,6 @@ Rules:
 - Today is {today}. Data covers {data_min} to {data_max}.
 Reply with ONE SQLite SELECT statement inside a ```sql code block and nothing else."""
 
-_ANSWER_SYSTEM = """You answer questions about the user's own bank data. Money is Indian rupees.
-Use ONLY the facts in the result table and copy numbers exactly as written there (never write $ or USD).
-The user can already see the table: give the key takeaway in one or two sentences, mentioning at most
-two items. If the table is empty, say that no matching data was found."""
-
 _TIME_ONLY = {*an._MONTHS, *("and what how about same also now then but in for during the of a whole this last past "
                              "previous current day week month quarter year financial fy all time so far").split()}
 _FOLLOW_UP = re.compile(r"(?i)^(and|what about|how about|same|also|now|vs\.?|versus|compared?|then|but|only|"
@@ -982,15 +1000,11 @@ class Asker:
         if result is None:
             raise LLMError(f"Could not build a working query ({error}). Try rephrasing the question.")
         self.history.append((question, None, sql))
-        text = self.phrase(question, result) if phrase else ""
+        text = self.phrase(result) if phrase else ""
         return Answer(question, sql, result, text, attempt, "sql")
 
-    def phrase(self, question: str, result: pd.DataFrame) -> str:
+    def phrase(self, result: pd.DataFrame) -> str:
         if _empty(result):
             return (f"No matching transactions. Your data covers {fmt_date(self.data_min)} to "
                     f"{fmt_date(self.data_max)}; try different words for the payee or period.")
-        table = display_frame(result).head(25).to_string(index=False)
-        user = (f"Question: {question}\n\nResult table:\n{table}\n\n"
-                "Answer in at most two sentences, mentioning at most two items from the table.")
-        return self.client.chat([{"role": "system", "content": _ANSWER_SYSTEM}, {"role": "user", "content": user}],
-                                temperature=0.1, max_tokens=160)
+        return in_words(result)
