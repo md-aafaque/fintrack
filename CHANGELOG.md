@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 - Linux and macOS: `setup.sh` and a `./fin` launcher, with CI on Ubuntu and macOS as well as Windows.
 - `fin report --basic` makes a plainer PDF on a computer without a browser.
 - `fin doctor` shows which browser prints the PDFs, and `FINTRACK_BROWSER` accepts a command name.
+- `evals/`: a reproducible eval of `fin ask` with an independent answer key and a text-to-SQL baseline.
 
 ### Changed
 - When no Edge, Chrome or Chromium is found, `fin report` and the app now say what to install.
