@@ -25,8 +25,9 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 - A statement that you imported while the AI was labelling payees counted as imported, but its transactions were gone
   when the AI finished. A payee that you labelled in the meantime lost its label. Now the app, commands and the AI can
-  change the data at the same time. If this may have happened to you: `fin check` shows a jump in the balance, and
-  `fin import --force <file from the statements folder>` brings the transactions back.
+  change the data at the same time.
+- `fin check` said "All good" after that had happened. Now it shows the days as a missing statement, like the app does,
+  and importing the file again brings the transactions back.
 - Undo in the app also removed the labels that the AI had added since then.
 - "Missing statement" also appeared for days on which nothing happened, between two files that don't print their period
   (such as HDFC's Delimited file). Now it only appears if the balance doesn't carry on.
