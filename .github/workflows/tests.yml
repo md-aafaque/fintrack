@@ -25,7 +25,8 @@ jobs:
         os: [windows-latest, ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13"]
         include:
-          - os: macos-latest
+          # macos-latest is an arm64 machine; in December 2026 GitHub had too few of them, and jobs failed unstarted
+          - os: macos-26-intel
             python-version: "3.13"
     steps:
       - uses: actions/checkout@v5
