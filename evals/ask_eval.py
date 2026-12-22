@@ -31,7 +31,7 @@ from rich.console import Console
 
 from fintrack import __version__
 from fintrack import analytics as an
-from fintrack.ask import _INTENT_EXAMPLES, Asker
+from fintrack.ask import Asker
 from fintrack.categorize import load_categories
 from fintrack.cli import cmd_init
 from fintrack.config import load_config
@@ -47,40 +47,7 @@ VERDICTS = {"correct": "Completely right", "partial": "Partly right", "wrong": "
 GROUPS = {"questions the form has fields for": TYPES[:6], "two-part and free-form questions": TYPES[6:]}
 
 
-# --------------------------------------------------------------------------- the two modes
-
-# The eight worked examples in the form's prompt, answered in SQL, so both prompts teach with the same questions.
-# Dates are spelled out for TODAY. tests/test_ask_eval.py checks these against the form's own answers.
-SQL_EXAMPLES = [
-    "SELECT ROUND(SUM(spend)) AS total_spent FROM txns WHERE category = 'Groceries' AND month = '2025-08'",
-    "SELECT category, ROUND(SUM(spend)) AS total_spent FROM txns WHERE year = 2025 GROUP BY category "
-    "HAVING total_spent <> 0 ORDER BY total_spent DESC",
-    "SELECT category, ROUND(SUM(CASE WHEN year = 2026 THEN spend ELSE 0 END)) AS this_year, "
-    "ROUND(SUM(CASE WHEN year = 2025 THEN spend ELSE 0 END)) AS last_year FROM txns GROUP BY category "
-    "ORDER BY this_year DESC",
-    "SELECT counterparty, ROUND(SUM(debit)) AS total_paid FROM txns WHERE (counterparty LIKE '%NETFLIX%' "
-    "OR counterparty LIKE '%SPOTIFY%') AND year = 2025 GROUP BY counterparty ORDER BY total_paid DESC",
-    "SELECT month, ROUND(100.0 * (SUM(income) - SUM(spend)) / SUM(income), 1) AS savings_rate FROM txns "
-    "WHERE year = 2026 GROUP BY month ORDER BY month",
-    "SELECT counterparty, ROUND(SUM(spend)) AS total_spent FROM txns WHERE quarter = '2026-Q3' "
-    "GROUP BY counterparty ORDER BY total_spent DESC LIMIT 10",
-    "SELECT ROUND(SUM(income)) AS total_salary FROM txns WHERE category = 'Salary'",
-    "SELECT month, ROUND(SUM(spend)) AS total_spent FROM txns WHERE category = 'Transport' "
-    "AND month IN ('2026-10', '2026-11') GROUP BY month ORDER BY month",
-]
-
-
-class WritesSql(Asker):
-    """The baseline: fintrack's own SQL prompt, plus the same worked examples as the form."""
-
-    def _sql_messages(self, question: str) -> list[dict]:
-        system, user = super()._sql_messages(question)
-        examples = []
-        for (q, _), sql in zip(_INTENT_EXAMPLES, SQL_EXAMPLES, strict=True):
-            examples += [{"role": "user", "content": self._fill(q)},
-                         {"role": "assistant", "content": f"```sql\n{sql}\n```"}]
-        return [system, *examples, user]
-
+# --------------------------------------------------------------------------- setting up
 
 class MeteredOllama(Ollama):
     """Keeps what each call to the model used."""
@@ -195,8 +162,8 @@ def score(q: Question, table: pd.DataFrame | None, sentence: str = "") -> str:
 
 def run_mode(mode: str, questions: list[Question], client: MeteredOllama, edf, cats, fy_start: int,
              quiet: bool = False) -> list[dict]:
-    asker = (Asker if mode == "form" else WritesSql)(client, edf, cats, TODAY, fy_start)
-    ask = asker.ask if mode == "form" else asker.ask_sql
+    asker = Asker(client, edf, cats, TODAY, fy_start)
+    ask = asker.ask if mode == "form" else asker.ask_sql  # the baseline is fin ask's own fallback, used for everything
     ask("What did I spend on insurance in 2025?", phrase=False)  # not scored: loads the model and its prompt
     out = []
     for q in questions:
@@ -250,6 +217,13 @@ def _run(*cmd: str) -> str:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return ""
+
+
+def commit() -> str:
+    """The commit being measured, with a + if the code has changed since."""
+    repo = str(Path(__file__).parents[1])
+    name = _run("git", "-C", repo, "rev-parse", "--short", "HEAD")
+    return name + ("+" if name and _run("git", "-C", repo, "status", "--porcelain", "src", "evals/*.py") else "")
 
 
 def machine() -> dict:
@@ -316,7 +290,8 @@ def details(results: dict) -> str:
     m, h = r["model"], r["machine"]
     lines += ["", f"Run on {r['date']} with `{m['model']}` ({m['parameters']}, {m['quantization']}, digest "
                   f"`{m['digest'][:12]}`) on Ollama {m['ollama']}, {m['on_gpu_pct']}% on the GPU. {h['processor']}, "
-                  f"{h['ram_gb']} GB RAM, {h['graphics'] or 'graphics card unknown'}, {h['system']}. fintrack {r['fintrack']}."]
+                  f"{h['ram_gb']} GB RAM, {h['graphics'] or 'graphics card unknown'}, {h['system']}. fintrack {r['fintrack']}"
+                  + (f" at commit `{r['commit']}`." if r.get("commit") else ".")]
     return "\n".join(lines)
 
 
@@ -359,7 +334,8 @@ def main(argv: list[str] | None = None) -> int:
         for mode in args.mode or MODES:
             print(f"{MODES[mode]}: {len(questions)} {args.set} questions, {client.model}", flush=True)
             answers[mode] = run_mode(mode, questions, client, edf, cats, cfg.report.fy_start_month, args.quiet)
-        results = {"run": {"date": date.today().isoformat(), "fintrack": __version__, "questions": args.set,
+        results = {"run": {"date": date.today().isoformat(), "fintrack": __version__, "commit": commit(),
+                           "questions": args.set,
                            "data": f"fintrack.demo.generate(), {len(edf)} synthetic transactions",
                            "today_in_the_questions": TODAY.isoformat(),
                            "model": model_details(client), "machine": machine()},

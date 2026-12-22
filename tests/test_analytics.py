@@ -21,6 +21,15 @@ TODAY = date(2026, 11, 16)
     ("last-quarter", date(2026, 7, 1), date(2026, 9, 30), "quarter"),
     ("fytd", date(2026, 4, 1), date(2027, 3, 31), "fy"),
     ("2026-01-05..2026-02-10", date(2026, 1, 5), date(2026, 2, 10), "custom"),
+    ("2026-01/2026-03", date(2026, 1, 1), date(2026, 3, 31), "custom"),
+    ("oct-2025 to FY2025-26", date(2025, 10, 1), date(2026, 3, 31), "custom"),
+    ("2026-10-05", date(2026, 10, 5), date(2026, 10, 5), "custom"),
+    ("yesterday", date(2026, 11, 15), date(2026, 11, 15), "custom"),
+    ("last-week", date(2026, 11, 9), date(2026, 11, 15), "custom"),  # Monday to Sunday; today is a Monday
+    ("last-7-days", date(2026, 11, 10), date(2026, 11, 16), "custom"),
+    ("last 2 weeks", date(2026, 11, 3), date(2026, 11, 16), "custom"),
+    ("FY2026-27-Q1", date(2026, 4, 1), date(2026, 6, 30), "quarter"),
+    ("Q4 of FY2025-26", date(2026, 1, 1), date(2026, 3, 31), "quarter"),
 ])
 def test_parse_period(spec, start, end, kind):
     p = an.parse_period(spec, TODAY)
@@ -33,8 +42,9 @@ def test_period_navigation():
     assert p.last_year().start == date(2025, 3, 1)
     assert an.parse_period("2026-Q1", TODAY).prev().start == date(2025, 10, 1)
     assert an.parse_period("FY2025-26", TODAY).prev().label == "FY 2024-25"
-    with pytest.raises(ValueError):
-        an.parse_period("someday", TODAY)
+    for unknown in ("someday", "2026-13", "2026-03..2026-01", "2026-09,2026-10"):
+        with pytest.raises(ValueError):
+            an.parse_period(unknown, TODAY)
 
 
 @pytest.fixture(scope="module")

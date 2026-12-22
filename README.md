@@ -135,7 +135,8 @@ phone with no separate app, point `reports_dir` in `config.toml` at a cloud-sync
 service's phone app. Only the PDFs sync; your statements and transactions stay on this PC.
 
 Periods you can use anywhere: `2026-10`, `oct-2026`, `2026-Q3` (Jul–Sep), `2026`, `FY2025-26` (or
-`FY26`), `last-month`, `last-quarter`, `ytd`, `fytd`, `last-12-months`, `2026-01-05..2026-03-31`.
+`FY26`), `FY2025-26-Q1` (Apr–Jun), `last-month`, `last-quarter`, `ytd`, `fytd`, `last-12-months`,
+`last-week`, `last-30-days`, `2026-10-03`, `2026-01..2026-03`, `2026-01-05..2026-03-31`.
 
 ## Commands
 
@@ -204,8 +205,9 @@ fintrack uses [Ollama](https://ollama.com) with a small model (default `qwen2.5:
   query (metric, period, comparison, grouping, categories, payees) that its JSON schema
   constrains. Code then turns "last month" or "FY2025-26" into dates, builds the SQL, makes
   comparisons like-for-like, and writes the answer from the real numbers.
-  **The model never produces the numbers itself.** Unusual questions fall back to model-written
-  SQL, clearly marked, with the SQL shown.
+  **The model never produces the numbers itself.** Questions the form has no field for ("orders over
+  ₹400", "excluding rent") fall back to model-written SQL, clearly marked, with the SQL shown. The
+  model rarely notices that a question doesn't fit, so code checks that too.
 
 Does that work better than letting the model write the SQL? [`evals/`](evals/README.md) measures it: 40
 questions about the `fin demo` data, an answer key computed separately in code, and a baseline where
