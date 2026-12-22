@@ -19,17 +19,13 @@ env:
 jobs:
   test:
     runs-on: ${{ matrix.os }}
-    # the slowest job takes 7 minutes; without a limit, a machine that freezes blocks the next run for 6 hours
+    # without a limit, a machine that freezes blocks the next run for 6 hours
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13"]
-        include:
-          # macos-latest is an arm64 machine; in December 2026 GitHub had too few of them, and jobs failed unstarted
-          - os: macos-26-intel
-            python-version: "3.13"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -43,8 +39,8 @@ jobs:
       - run: python -m pytest -ra
       # needs a local model, which CI doesn't have; its answer key and scoring are covered by the tests
       - run: python evals/ask_eval.py --skip-without-ollama
-      # what a new user does on Linux and macOS: setup.sh, a demo, and a PDF printed by a real browser
-      - if: runner.os != 'Windows'
+      # what a new user does on Linux: setup.sh, a demo, and a PDF printed by a real browser (macos.yml does the same)
+      - if: runner.os == 'Linux'
         run: |
           ./setup.sh
           ./fin demo
