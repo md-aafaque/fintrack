@@ -2,7 +2,7 @@
  "run": {
   "date": "2026-12-22",
   "fintrack": "0.1.0",
-  "commit": "81cf1ea",
+  "commit": "246a42e",
   "questions": "held-out",
   "data": "fintrack.demo.generate(), 1100 synthetic transactions",
   "today_in_the_questions": "2026-11-16",

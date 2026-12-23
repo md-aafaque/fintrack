@@ -41,7 +41,7 @@ never touches your data: it imports the synthetic transactions behind `fin demo`
 
 Only the form is right on 9 questions, and only the baseline on 1. If the two were equally good, a split at least this uneven would have a probability of 0.02 (exact McNemar test).
 
-Run on 2026-12-22 with `qwen2.5:3b` (3.1B, Q4_K_M, digest `357c53fb659c`) on Ollama 0.32.15, 100% on the GPU. AMD Ryzen 5 5600H with Radeon Graphics, 7.4 GB RAM, AMD Radeon(TM) Graphics, Radeon RX 5500M, Windows 11 Home Single Language. fintrack 0.1.0 at commit `81cf1ea`.
+Run on 2026-12-22 with `qwen2.5:3b` (3.1B, Q4_K_M, digest `357c53fb659c`) on Ollama 0.32.15, 100% on the GPU. AMD Ryzen 5 5600H with Radeon Graphics, 7.4 GB RAM, AMD Radeon(TM) Graphics, Radeon RX 5500M, Windows 11 Home Single Language. fintrack 0.1.0 at commit `246a42e`.
 <!-- end of results -->
 
 Every answer, with the form or SQL behind it, is in [`results/`](results/).
