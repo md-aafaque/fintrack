@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fintrack"
-version = "0.3.0"
+version = "0.4.0"
 description = "Local-first personal finance tracker for Indian bank and credit-card statements."
 readme = "README.md"
 license = "MIT"
