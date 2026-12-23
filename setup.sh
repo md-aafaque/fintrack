@@ -28,4 +28,4 @@ echo "Installing fintrack and its libraries ..."
 .venv/bin/python -m fintrack --project . init
 echo
 echo "Setup complete. Try it with fake data:  ./fin demo"
-echo "Or drop your Kotak statements into the inbox folder and run:  ./fin import"
+echo "Or drop your bank and card statements into the inbox folder and run:  ./fin import"

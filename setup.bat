@@ -23,5 +23,5 @@ if errorlevel 1 exit /b 1
 
 "%VENV%\Scripts\python.exe" -m fintrack --project "%~dp0." init
 echo.
-echo Setup complete. Next: drop your Kotak statements into the "inbox" folder and run:  fin import
+echo Setup complete. Next: drop your bank and card statements into the "inbox" folder and run:  fin import
 endlocal
