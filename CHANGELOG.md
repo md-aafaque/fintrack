@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Added
 - **The monthly report by itself**: after `fin schedule on`, your computer imports the inbox once a day and makes last
   month's report as soon as every account has its statement, or on the 20th without the ones that didn't come. It makes
@@ -14,9 +16,9 @@ All notable changes to this project are documented here. The format follows
 - Every environment variable that starts with `FIN_PDF_PASSWORD` is tried on a locked PDF, because your bank and your
   card may use different passwords.
 - **Credit cards**: statements of HDFC (CSV, Excel, both PDF layouts), ICICI (CSV, PDF), Axis (PDF) and SBI Card (PDF).
-  Each is checked against its own totals and refused if it doesn't add up. A bill paid from one of your accounts no longer
-  counts as spending when the card's statement shows the payment, because its purchases do. Built from public descriptions
-  and tested with made-up statements, like HDFC below.
+  Each is checked against its own totals and refused if it doesn't add up. Only ICICI's CSV has no totals, and fintrack
+  says so. A bill paid from one of your accounts no longer counts as spending when the card's statement shows the
+  payment, because its purchases do. Built from public descriptions and tested with made-up statements, like HDFC below.
 - **HDFC Bank** statements (savings and current accounts): the Excel file, the Delimited text file and both PDF layouts,
   with what HDFC writes in its narrations. Built from public descriptions of the formats and tested with made-up
   statements, not yet with a real one.
@@ -35,6 +37,7 @@ All notable changes to this project are documented here. The format follows
 - `fin check` said "All good" after that had happened. **Run it once after updating:** now it shows the days as a missing
   statement, like the app does, and importing the file again (from `statements\`, for example) brings the transactions
   back.
+- Importing a file from `statements\` again made a second copy of it there.
 - Undo in the app also removed the labels that the AI had added since then.
 - The commands left out words in square brackets, such as the `[oct]` of `statement [oct].pdf`, and turned a `:tea:` in
   a narration into a picture.
@@ -119,7 +122,8 @@ First public release.
   payees and people balances, categories and rules, budgets, alerts, upcoming payments, undo.
 - `fin demo`: a sample project built from synthetic statements.
 
-[Unreleased]: https://github.com/md-aafaque/fintrack/compare/v0.3.0...main
+[Unreleased]: https://github.com/md-aafaque/fintrack/compare/v0.4.0...main
+[0.4.0]: https://github.com/md-aafaque/fintrack/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/md-aafaque/fintrack/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/md-aafaque/fintrack/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/md-aafaque/fintrack/releases/tag/v0.1.0
